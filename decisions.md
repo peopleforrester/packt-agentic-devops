@@ -61,3 +61,15 @@ Answer: a historical record. `docs/reference/README.md` already presents the ref
 Decided by: hecaton's run on #88; the issue allows either outcome.
 
 What it changes: `tests/test_build_spec_vllm_note.py` fails if the paragraph loses the note or the note stops pointing at a real manifest. `spec/phases/phase-6-model-serving.md`, which is live, still names `--device cpu` and is left for its own issue.
+
+## Event state moves to conference-knowledge (issue #39)
+
+Date: 2026-12-16
+
+Question: conference-knowledge is the source of truth for conference information (event dates, the speaking record, CFPs, travel). Which copies of that does this repo hold, and what happens to each?
+
+Answer: `docs/workshop-overview.md` carried the workshop's date and start time twice, and a speaking-record claim about the predecessor session (KCD Texas, 15 May 2026, "third-most-requested submission", most attendees with a working Backstage IDP in twenty minutes). Those are replaced with pointers to conference-knowledge, whose registry entry for this workshop is `packt-agentic-devops-2026`. talks-knowledge's record of that registry reads the KCD Texas delivery as disputed, so the overview no longer asserts it. Left as they are, because they are dated history rather than live event state: the README "Talk record" delivery date (the talk-repo standard of #44 asks for it), the dated architecture log `docs/reference/decisions.md` and the original `docs/reference/build-spec.md` (both name KCD Texas as a precedent), and the credential app's provenance note in `scripts/provision/distribution/`. Every one of these is listed in the `agent-task` issue filed on conference-knowledge so its owner can reconcile them.
+
+Decided by: hecaton's run on #39, following the issue's instruction to replace a copy with a pointer.
+
+What it changes: `tests/test_repo_identity.py` fails if the overview carries the date, the start time or the KCD Texas record again, or stops pointing at conference-knowledge.

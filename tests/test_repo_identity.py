@@ -50,3 +50,13 @@ def test_readme_names_the_talk_and_its_sister_repos():
 
 def test_decisions_log_exists():
     assert _read("decisions.md").startswith("# Decisions")
+
+
+def test_workshop_overview_points_at_conference_knowledge_for_event_state():
+    # packt-agentic-devops#39: conference-knowledge owns event dates and the speaking record, so the
+    # overview points there instead of carrying its own copy of the date or of earlier deliveries.
+    overview = _read(os.path.join("docs", "workshop-overview.md"))
+    assert "conference-knowledge" in overview
+    assert "packt-agentic-devops-2026" in overview
+    for copy in ("July 23, 2026", "11:00 AM EDT", "KCD Texas", "May 15, 2026"):
+        assert copy not in overview, f"docs/workshop-overview.md still carries event state: {copy!r}"

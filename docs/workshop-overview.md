@@ -4,7 +4,7 @@
 A 4-hour hands-on workshop for Packt Publishing.
 
 - **Presenter:** Michael Rishi Forrester
-- **Date:** Thursday, July 23, 2026, 11:00 AM EDT
+- **Date:** event state, recorded in `conference-knowledge` as registry entry `packt-agentic-devops-2026`
 - **Duration:** 4 hours
 - **Format:** Live virtual, hands-on build-along
 - **Audience size:** Up to 300 attendees
@@ -15,7 +15,7 @@ A 4-hour hands-on workshop for Packt Publishing.
 
 Attendees build an AI-native Internal Developer Platform from scratch in four hours, with Claude Code as the agent doing the platform engineering work in front of them. By the end of the session, every attendee has a working 33-component IDP on a provisioned cluster: the cloud-native foundation (Backstage, ArgoCD, the Argo stack, the OTel observability plane) plus the AI plane that makes it AI-native (kgateway, agentgateway, kagent, LLM Guard, OpenLLMetry, KServe + vLLM, llm-d).
 
-The workshop format is proven. The 27-component predecessor was delivered at KCD Texas on May 15, 2026, where it was the third-most-requested submission of the conference and most attendees had a working Backstage IDP within twenty minutes. The Packt version expands the time, keeps the build-along format, and adds the seven AI-plane components that take a cloud-native IDP to an AI-native one.
+The format ran first as a 27-component build session; where and when it was delivered, and how it was received, is the speaking record in `conference-knowledge`. The Packt version expands the time, keeps the build-along format, and adds the seven AI-plane components that take a cloud-native IDP to an AI-native one.
 
 ---
 
@@ -60,7 +60,7 @@ Platform engineers, DevOps engineers, SREs, cloud engineers, architects, and tec
 
 Anyone can hand an agent a spec. The value here is in what the spec, the guardrails, and the live delivery already encode.
 
-**The spec is battle-tested, not blank.** This build has been run and corrected since January 2026, through the KCD Texas delivery and months of rehearsal. The pinned component set in `components.yaml`, the known-good CRD shapes, and the platform facts that training data gets wrong (EKS Pod Identity over IRSA, `kagent.dev/v1alpha2` with `systemMessage`, agentgateway as a Linux Foundation sibling of kgateway rather than its data plane) are the difference between a platform that comes up and an agent confidently emitting last year's answers. A blank spec gets you stale defaults. This one is current to July 2026.
+**The spec is battle-tested, not blank.** This build has been run and corrected since January 2026, through an earlier build session and months of rehearsal. The pinned component set in `components.yaml`, the known-good CRD shapes, and the platform facts that training data gets wrong (EKS Pod Identity over IRSA, `kagent.dev/v1alpha2` with `systemMessage`, agentgateway as a Linux Foundation sibling of kgateway rather than its data plane) are the difference between a platform that comes up and an agent confidently emitting last year's answers. A blank spec gets you stale defaults. This one is current to July 2026.
 
 **The governance model is the differentiator.** Every action the agent takes flows through Git and ArgoCD, mutating actions ask before they run, Kyverno backstops what the agent or a poisoned prompt should never do, and every action lands in the audit trail with per-agent attribution in Loki. This is how you trust an agent with your platform and prove what it did, which is the part almost nobody has a working model for.
 
@@ -123,7 +123,7 @@ Total: 220 minutes of content, 30 minutes of breaks.
 
 - A Claude Code subscription (attendees bring their own). Other agentic coding CLIs may work, but the workshop is tested only with Claude Code
 - Cluster access is provided by the presenter; no local Kubernetes setup required
-- A modern web browser (cluster access is delivered via browser, same as the KCD Texas format)
+- A modern web browser (cluster access is delivered via browser)
 
 No prior Backstage experience required. Working familiarity with Kubernetes and GitOps assumed.
 
@@ -137,8 +137,8 @@ Michael Forrester helps enterprises run agentic AI in production without getting
 
 ## Logistics
 
-- **Date:** Thursday, July 23, 2026
-- **Time:** 11:00 AM EDT, 4 hours
+- **Date and time:** recorded in `conference-knowledge` (registry entry `packt-agentic-devops-2026`), the source of truth for event state
+- **Duration:** 4 hours
 - **Format:** Live virtual, Packt platform
 - **Recording:** yes, distributed to attendees
 - **Companion repo:** `agentic-devops-with-claude`, open-source under speaker's GitHub
