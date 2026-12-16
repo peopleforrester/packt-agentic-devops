@@ -26,7 +26,7 @@ Decided by: hecaton's run on #44 under the issue's own allowance that an item ma
 
 What it changes: `tests/test_repo_identity.py` fails if the pointers, the symlink or this log go missing.
 
-## The published ClusterIssuer drops its email (issue #78)
+## The published ClusterIssuer drops its email (issues #78 and #76)
 
 Date: 2026-12-16
 
@@ -37,6 +37,8 @@ Answer: no email. cert-manager's ACME `email` field is optional, and the cluster
 Decided by: hecaton's run on #78, following the fix the issue names.
 
 What it changes: `publisher-patches/cluster-run-phase-7-and-8-defects.patch` drops the field on the publisher's main. Pushing that patch stays the review session's act.
+
+Issue #76 asked the same question from the reader run's side and is answered by this entry. On 2026-12-16 the publisher's main was still at 1131e55 with the example address; that patch, applied after the two patches its row names, removes it, and the publisher's `tests/test_cert_manager_issuers.py` passes. It reaches the publisher's main when the patch is pushed, which no hecaton run may do.
 
 ## The gateway samples every request so its access logs link to a trace (issue #84)
 
