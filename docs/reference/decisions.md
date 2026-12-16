@@ -224,3 +224,52 @@ Amended the same day: `@v10` never resolved. setup-uv has published only full `v
 since v8 (the last major tag is `v7`), so the `suite` job failed at setup on staging before any
 test ran. The workflow pins `astral-sh/setup-uv@v10.4.2`, and `tests/test_ci_workflows.py`
 fails if a bare major ref for setup-uv returns. (December 16, 2026)
+
+## D23. The prompt guard keeps LLM Guard 0.3.16 behind an adapter; the scanner swap waits for the spec
+
+agentgateway's prompt guard posted to `llm-guard-adapter`, which nothing built or ran (issue #58,
+then #85). Two ways to make the guard real: write the adapter around LLM Guard 0.3.16, which is
+archived upstream, or swap the scanner for one that speaks agentgateway's webhook contract.
+`docs/version-drift-2026-09.md` asks for the swap to be chosen before a CVE forces it.
+
+Chosen: the adapter around LLM Guard 0.3.16. The spec settles it. Phase 5 requires "LLM Guard
+(pinned 0.3.16) deployed as the input/output filter" and the fixture "blocked by LLM Guard", and
+the build spec's risk table says to pin 0.3.16, vendor the known-good config and treat it as a
+fixed dependency. A different scanner is a spec change, and so the presenter's call. The archive
+risk stands: no CVE in LLM Guard will be fixed upstream. The adapter keeps it contained, because
+the scanner sits behind one HTTP contract and a swap replaces one ConfigMap and one Deployment.
+
+The two contracts, read from source rather than the docs, which give neither in full:
+
+- agentgateway v1.5.0 (`crates/agentgateway/src/llm/policy/webhook.rs`, `crates/llm/src/lib.rs`)
+  POSTs `{"body": {"messages": [{"role", "content"}]}}` to `/request` and
+  `{"body": {"choices": [{"message": {"role", "content"}}]}}` to `/response`. It reads back
+  `{"action": ...}`: a pass is `{"reason"}` and nothing else, a reject is
+  `{"body": <string>, "status_code", "reason"}`. A webhook call times out at 10 seconds
+  (`with_default_timeout` in `crates/agentgateway/src/llm/policy/mod.rs`).
+- LLM Guard API 0.3.16 (`llm_guard_api/app/app.py`) takes `{"prompt", "scanners_suppress"}` on
+  `/scan/prompt`, adds `"output"` on `/scan/output`, and answers `{"is_valid", "scanners"}`.
+
+What ships (`solution/platform/2-ai-plane/llm-guard/manifests/`):
+
+- `llm-guard-adapter.yaml`: a standard-library Python script in a ConfigMap, run on the mirrored
+  llm-guard image as uid 1000, so the adapter has no image of its own. It scans every message
+  with text, the system prompt included, because a gateway client writes the whole message list.
+  Any failure answers 502 with no `action`, which agentgateway cannot read as a verdict, so the
+  policy's `FailClosed` refuses the request. A Deployment and Service named `llm-guard-adapter` on
+  port 8000, and a ReferenceGrant in `kagent` that admits `AgentgatewayPolicy` from
+  `agentgateway` to that one Service.
+- `llm-guard.yaml` now runs a vendored scanner config through `CONFIG_FILE`. It differs from the
+  image's own config in three ways. There is no `auth` block: upstream's is `http_bearer` with
+  `AUTH_TOKEN` defaulting to empty, which no client can satisfy, so the scanner as previously
+  deployed refused every scan. The adapter in the same namespace is its only caller. The
+  scanners are trimmed from 14 input and 19 output to InvisibleText, PromptInjection and Regex in,
+  and Regex out, because the full set on CPU outlasts the 10 second webhook timeout. And
+  `lazy_load` is false, so the model loads before the pod is Ready instead of on the first demo
+  prompt. `HF_HOME` moves the model cache onto the writable emptyDir, because the root filesystem
+  is read-only and the image's Dockerfile bakes only the spaCy model, not the PromptInjection model.
+
+Not yet shown on a cluster: the PromptInjection model's first download from Hugging Face at pod
+start, and the fixture blocked end to end. `tests/test_phase_5_agent_runtime.py` asks the adapter
+directly, so a block cannot be confused with a webhook that failed closed.
+(December 16, 2026)

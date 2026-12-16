@@ -1,0 +1,320 @@
+# ABOUTME: llm-guard-adapter: translates agentgateway's prompt-guard webhook into LLM Guard API scans.
+# ABOUTME: A stdlib Python script in a ConfigMap, run on the mirrored llm-guard image, plus its grant.
+#
+# agentgateway's prompt guard (injection-policy.yaml) posts every prompt to POST /request and every
+# model answer to POST /response on this Service, and expects a verdict. LLM Guard speaks a
+# different contract, so this script sits between them: it sends each message to LLM Guard's
+# /scan/prompt (or each answer to /scan/output) and turns the result into agentgateway's pass or
+# reject action. docs/reference/decisions.md D23 records the choice and both contracts.
+#
+# It has no image of its own. The script uses only the Python standard library, so it runs on the
+# llm-guard image the mirror script already re-hosts and the node already pulls for the scanner,
+# with the image's own uid 1000. The pod prefers the scanner's node so the multi-GB image is pulled
+# once.
+#
+# Any failure (scanner down, timeout, a reply with no verdict) answers 502 with a body that carries
+# no action. agentgateway cannot read that as a verdict and applies the policy's failureMode, which
+# is FailClosed, so an unscanned prompt is refused rather than passed.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: llm-guard-adapter
+  namespace: kagent
+  labels:
+    app: llm-guard-adapter
+    app.kubernetes.io/part-of: agentic-platform
+data:
+  llm_guard_adapter.py: |
+    # ABOUTME: Answers agentgateway's prompt-guard webhook by scanning each message with LLM Guard.
+    # ABOUTME: Standard library only, so it runs on the mirrored llm-guard image with no image of its own.
+    #
+    # agentgateway v1.5.0 (crates/agentgateway/src/llm/policy/webhook.rs):
+    #   POST /request   {"body": {"messages": [{"role": str, "content": str}, ...]}}
+    #   POST /response  {"body": {"choices": [{"message": {"role": str, "content": str}}, ...]}}
+    #   reply           {"action": A}, where a pass is {"reason": str} and nothing else, and a
+    #                   reject is {"body": str, "status_code": int, "reason": str}
+    # LLM Guard API 0.3.16 (llm_guard_api/app/app.py):
+    #   POST /scan/prompt  {"prompt": str, "scanners_suppress": []}
+    #   POST /scan/output  {"prompt": str, "output": str, "scanners_suppress": []}
+    #   reply              {"is_valid": bool, "scanners": {name: risk score}}
+    import json
+    import os
+    import sys
+    import time
+    import urllib.error
+    import urllib.request
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    REJECT_STATUS = 403
+    SIDES = {"/request": "request", "/response": "response"}
+    NOUN = {"request": "prompt", "response": "model response"}
+
+
+    class ScanError(Exception):
+        """LLM Guard gave no verdict, so the webhook must not give one either."""
+
+
+    class BadPayload(Exception):
+        """The webhook body is not the shape agentgateway sends."""
+
+
+    def _texts(side, payload):
+        try:
+            if side == "request":
+                return [m["content"] for m in payload["body"]["messages"]]
+            return [c["message"]["content"] for c in payload["body"]["choices"]]
+        except (KeyError, TypeError) as exc:
+            raise BadPayload(f"{side} body is missing {exc}") from exc
+
+
+    def scan_calls(side, payload):
+        """The (path, body) LLM Guard calls that scan this webhook payload, one per message.
+
+        Every message with text is scanned, the system prompt included: a client of the gateway
+        writes the whole message list, so no role in it can be trusted to be the platform's own.
+        """
+        texts = [t for t in _texts(side, payload) if t]
+        if side == "request":
+            return [("/scan/prompt", {"prompt": t, "scanners_suppress": []}) for t in texts]
+        return [("/scan/output", {"prompt": "", "output": t, "scanners_suppress": []}) for t in texts]
+
+
+    def verdict(side, results):
+        """agentgateway's reply for these LLM Guard scan results."""
+        for result in results:
+            if not isinstance(result, dict) or not isinstance(result.get("is_valid"), bool):
+                raise ScanError(f"LLM Guard reply carries no verdict: {result!r}")
+        flagged = [r for r in results if not r["is_valid"]]
+        if not flagged:
+            return {"action": {"reason": f"LLM Guard passed {len(results)} message(s)"}}
+        scores = ", ".join(
+            f"{name}={score}" for r in flagged for name, score in sorted(r.get("scanners", {}).items())
+        )
+        message = f"Blocked by LLM Guard: the {NOUN[side]} failed its scan."
+        return {
+            "action": {
+                "body": json.dumps({"error": {"message": message, "type": "guardrail_blocked"}}),
+                "status_code": REJECT_STATUS,
+                "reason": f"LLM Guard flagged the {NOUN[side]}: {scores}",
+            }
+        }
+
+
+    def _post(url, body, timeout):
+        request = urllib.request.Request(
+            url, data=json.dumps(body).encode(), method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return json.load(response)
+        except (OSError, ValueError) as exc:
+            raise ScanError(f"{url}: {exc}") from exc
+
+
+    def evaluate(side, payload, scanner_url, deadline_seconds):
+        """Scan the payload and return agentgateway's reply. Raises ScanError for no verdict."""
+        started = time.monotonic()
+        results = []
+        for path, body in scan_calls(side, payload):
+            remaining = deadline_seconds - (time.monotonic() - started)
+            if remaining <= 0:
+                raise ScanError(f"scan deadline of {deadline_seconds}s passed")
+            result = _post(scanner_url + path, body, remaining)
+            results.append(result)
+            if isinstance(result, dict) and result.get("is_valid") is False:
+                break
+        return verdict(side, results)
+
+
+    def _log(**event):
+        print(json.dumps(event), flush=True)
+
+
+    def make_handler(scanner_url, deadline_seconds):
+        class Handler(BaseHTTPRequestHandler):
+            def _reply(self, status, body):
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                if self.path == "/healthz":
+                    return self._reply(200, {"status": "alive"})
+                if self.path == "/readyz":
+                    try:
+                        with urllib.request.urlopen(scanner_url + "/readyz", timeout=2):
+                            return self._reply(200, {"status": "ready"})
+                    except OSError as exc:
+                        return self._reply(503, {"error": f"LLM Guard not ready: {exc}"})
+                return self._reply(404, {"error": f"no route {self.path}"})
+
+            def do_POST(self):
+                side = SIDES.get(self.path)
+                if side is None:
+                    return self._reply(404, {"error": f"no route {self.path}"})
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                    payload = json.loads(self.rfile.read(length) or b"null")
+                    reply = evaluate(side, payload, scanner_url, deadline_seconds)
+                except (BadPayload, ValueError) as exc:
+                    _log(side=side, outcome="error", status=400, error=str(exc))
+                    return self._reply(400, {"error": str(exc)})
+                except ScanError as exc:
+                    _log(side=side, outcome="error", status=502, error=str(exc))
+                    return self._reply(502, {"error": str(exc)})
+                action = reply["action"]
+                outcome = "reject" if "status_code" in action else "pass"
+                _log(side=side, outcome=outcome, reason=action.get("reason"))
+                return self._reply(200, reply)
+
+            def log_message(self, *args):
+                # Every webhook call is logged once, as JSON, by do_POST. Probes are not logged.
+                pass
+
+        return Handler
+
+
+    def main():
+        try:
+            scanner_url = os.environ["LLM_GUARD_URL"].rstrip("/")
+            port = int(os.environ["LISTEN_PORT"])
+            deadline_seconds = float(os.environ["SCAN_DEADLINE_SECONDS"])
+        except (KeyError, ValueError) as exc:
+            sys.exit(f"llm-guard-adapter needs LLM_GUARD_URL, LISTEN_PORT and "
+                     f"SCAN_DEADLINE_SECONDS set: {exc}")
+        server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(scanner_url, deadline_seconds))
+        _log(outcome="listening", port=port, scanner=scanner_url)
+        server.serve_forever()
+
+
+    if __name__ == "__main__":
+        main()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-guard-adapter
+  namespace: kagent
+  labels:
+    app: llm-guard-adapter
+    app.kubernetes.io/part-of: agentic-platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: llm-guard-adapter
+  template:
+    metadata:
+      labels:
+        app: llm-guard-adapter
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        podAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: llm-guard
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: llm-guard-adapter
+          # The scanner's own mirrored image, for its Python. See the header.
+          image: ghcr.io/peopleforrester/llm-guard-api:0.3.16
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-I", "/opt/llm-guard-adapter/llm_guard_adapter.py"]
+          env:
+            - name: LLM_GUARD_URL
+              value: http://llm-guard.kagent.svc:80
+            - name: LISTEN_PORT
+              value: "8000"
+            # agentgateway gives a webhook call 10 seconds by default (with_default_timeout in
+            # crates/agentgateway/src/llm/policy/mod.rs). The adapter answers inside that, so a
+            # slow scan fails closed here with a logged reason instead of timing out upstream.
+            - name: SCAN_DEADLINE_SECONDS
+              value: "8"
+          ports:
+            - name: http
+              containerPort: 8000
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "250m"
+              memory: "128Mi"
+          readinessProbe:
+            # Ready only while LLM Guard answers, so the Service has no endpoint when the scanner
+            # is down and agentgateway fails closed on the connection.
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          securityContext:
+            # The image declares the non-numeric USER "user" (uid 1000); runAsNonRoot needs the
+            # number. Same uid as the llm-guard container.
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: script
+              mountPath: /opt/llm-guard-adapter
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: llm-guard-adapter
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-guard-adapter
+  namespace: kagent
+  labels:
+    app: llm-guard-adapter
+    app.kubernetes.io/part-of: agentic-platform
+spec:
+  selector:
+    app: llm-guard-adapter
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+# The prompt-guard policy lives in the agentgateway namespace and names this Service in kagent.
+# A cross-namespace backendRef needs the referent's namespace to admit it, so this grant admits
+# AgentgatewayPolicy from agentgateway to the one Service, and nothing else.
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: agentgateway-policy-to-llm-guard-adapter
+  namespace: kagent
+  labels:
+    app.kubernetes.io/part-of: agentic-platform
+spec:
+  from:
+    - group: agentgateway.dev
+      kind: AgentgatewayPolicy
+      namespace: agentgateway
+  to:
+    - group: ""
+      kind: Service
+      name: llm-guard-adapter

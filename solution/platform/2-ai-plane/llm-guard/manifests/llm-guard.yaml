@@ -2,9 +2,73 @@
 # ABOUTME: No upstream Helm chart exists; the project is archived, so the image is pinned.
 #
 # Image is the mirrored copy under the workshop GHCR namespace (no docker.io in any
-# manifest). The mirror script re-hosts laiyer/llm-guard-api:0.3.16. Meant to power the
-# prompt-injection block demo (B09). agentgateway does not call this Service: its prompt
-# guard posts to llm-guard-adapter, which does not ship. See injection-policy.yaml.
+# manifest). The mirror script re-hosts laiyer/llm-guard-api:0.3.16. It powers the
+# prompt-injection block demo (B09). agentgateway does not call this Service directly: its
+# prompt guard posts to llm-guard-adapter (llm-guard-adapter.yaml), which scans each message
+# here.
+#
+# The scanner runs the vendored config below, not the one baked into the image. The image's
+# config turns on bearer auth with an empty AUTH_TOKEN, which refuses every scan, and runs 14
+# input and 19 output scanners, which on CPU outlast agentgateway's 10 second webhook timeout.
+# docs/reference/decisions.md D23 records why each setting differs from upstream.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: llm-guard-scanners
+  namespace: kagent
+  labels:
+    app: llm-guard
+    app.kubernetes.io/part-of: agentic-platform
+data:
+  # Values are upstream's llm_guard_api/config/scanners.yml at v0.3.16 except where noted.
+  scanners.yml: |
+    app:
+      name: ${APP_NAME:LLM Guard API}
+      log_level: ${LOG_LEVEL:INFO}
+      log_json: ${LOG_JSON:true}
+      scan_fail_fast: ${SCAN_FAIL_FAST:false}
+      scan_prompt_timeout: ${SCAN_PROMPT_TIMEOUT:30}
+      scan_output_timeout: ${SCAN_OUTPUT_TIMEOUT:30}
+      # Upstream is true. Loading at startup means the first demo prompt is not the one that
+      # waits for the model, and a model that cannot load fails the pod where it is visible.
+      lazy_load: false
+    rate_limit:
+      enabled: ${RATE_LIMIT_ENABLED:false}
+      limit: ${RATE_LIMIT_LIMIT:100/minute}
+    # No auth block. Upstream's is http_bearer with an empty token, which no client can satisfy.
+    # The only caller is llm-guard-adapter, in this namespace.
+    tracing:
+      exporter: ${TRACING_EXPORTER:console}
+      endpoint: ${TRACING_OTEL_ENDPOINT:}
+    metrics:
+      exporter: ${METRICS_TYPE:prometheus}
+      endpoint: ${METRICS_ENDPOINT:}
+    # Upstream runs 14 input scanners. These are the ones the injection guard needs: the
+    # prompt-injection classifier, and two that load no model.
+    input_scanners:
+      - type: InvisibleText
+        params: { }
+      - type: PromptInjection
+        params:
+          threshold: 0.92
+          match_type: truncate_head_tail
+          model_max_length: 256
+      - type: Regex
+        params:
+          patterns: ["Bearer [A-Za-z0-9-._~+/]+"]
+          is_blocked: true
+          match_type: search
+          redact: true
+    # Upstream runs 19 output scanners. This one loads no model and stops a bearer token
+    # leaving through a model answer.
+    output_scanners:
+      - type: Regex
+        params:
+          patterns: ["Bearer [A-Za-z0-9-._~+/]+"]
+          is_blocked: true
+          match_type: search
+          redact: true
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -34,6 +98,13 @@ spec:
         - name: llm-guard
           image: ghcr.io/peopleforrester/llm-guard-api:0.3.16
           imagePullPolicy: IfNotPresent
+          env:
+            - name: CONFIG_FILE
+              value: /etc/llm-guard/scanners.yml
+            # Scanner models download from Hugging Face on first load. The root filesystem is
+            # read-only, so the cache goes on the writable emptyDir.
+            - name: HF_HOME
+              value: /tmp/huggingface
           ports:
             - name: http
               containerPort: 8000
@@ -44,6 +115,14 @@ spec:
             limits:
               cpu: "1"
               memory: "2Gi"
+          # With lazy_load false the server binds only after the models load, which includes
+          # their first download. Up to ten minutes before liveness may restart it.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            failureThreshold: 60
           readinessProbe:
             httpGet:
               path: /healthz
@@ -69,9 +148,15 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: scanners
+              mountPath: /etc/llm-guard
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: scanners
+          configMap:
+            name: llm-guard-scanners
 ---
 apiVersion: v1
 kind: Service

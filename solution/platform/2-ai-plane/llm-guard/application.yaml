@@ -1,4 +1,4 @@
-# ABOUTME: ArgoCD Application for the LLM Guard API Deployment and Service.
+# ABOUTME: ArgoCD Application for LLM Guard, its webhook adapter and the grant that admits the gateway.
 # ABOUTME: Raw manifests under manifests/. Syncs into the kagent namespace.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
