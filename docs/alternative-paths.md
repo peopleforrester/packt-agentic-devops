@@ -9,7 +9,7 @@ The workshop serves a small model on CPU so it runs on standard clusters. The tw
 Not tested live. To serve on GPU instead of CPU:
 
 - Use a GPU node group (for example a g5 or g6 instance family on EKS) instead of the t3 worker.
-- Swap the vLLM CPU image for the standard CUDA vLLM image and drop the CPU-specific flags (`--device cpu`, `VLLM_CPU_*`).
+- Swap the vLLM CPU image for the standard CUDA vLLM image and drop the CPU-specific settings (the `VLLM_CPU_*` environment variables and the `SYS_NICE` capability).
 - Larger models become practical. The KServe InferenceService and the kagent ModelConfig wiring are unchanged.
 - Follow the vLLM and KServe GPU serving docs for the current image tags and resource requests.
 
