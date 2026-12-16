@@ -8,9 +8,7 @@
 import glob
 import os
 
-import pytest
-
-yaml = pytest.importorskip("yaml")
+import yaml
 
 from conftest import REPO_ROOT
 

@@ -8,10 +8,9 @@ import glob
 import os
 import tarfile
 
+import jsonschema
 import pytest
-
-yaml = pytest.importorskip("yaml")
-jsonschema = pytest.importorskip("jsonschema")
+import yaml
 
 from conftest import REPO_ROOT
 
