@@ -20,6 +20,12 @@
 #                  capabilities (an umbrella chart, a portal with plugins),
 #                  list them here, each with name and version, so the contents
 #                  stay queryable instead of buried in notes.
+#   crd_chart      optional. The CRD chart an Application installs before the
+#                  main chart, from the same chart_repo and released in lockstep
+#                  with it: name and version. It gets its own row in the lock.
+#   image          optional. The image the manifest runs when it is built here
+#                  rather than pulled stock: reference, digest, base, base_digest,
+#                  and resolved_on, the date the digests were read.
 
 metadata:
   resolved_on: "2026-06-15"
@@ -346,6 +352,9 @@ components:
     chart_repo: oci://cr.kgateway.dev/kgateway-dev/charts
     chart_name: kgateway
     chart_version: "v2.4.4"
+    crd_chart:
+      name: kgateway-crds
+      version: "v2.4.4"
     app_version: "v2.4.4"
     namespace: kgateway-system
     module: 2
@@ -361,6 +370,9 @@ components:
     chart_repo: oci://cr.agentgateway.dev/charts
     chart_name: agentgateway
     chart_version: "v1.5.0"
+    crd_chart:
+      name: agentgateway-crds
+      version: "v1.5.0"
     app_version: "v1.5.0"
     namespace: agentgateway
     module: 2
@@ -379,6 +391,9 @@ components:
     chart_repo: oci://ghcr.io/kagent-dev/kagent/helm
     chart_name: kagent
     chart_version: "0.10.0"
+    crd_chart:
+      name: kagent-crds
+      version: "0.10.0"
     app_version: "v0.10.0"
     namespace: kagent
     module: 2
@@ -434,6 +449,9 @@ components:
     chart_repo: oci://ghcr.io/kserve/charts
     chart_name: kserve-resources
     chart_version: "v0.20.0"
+    crd_chart:
+      name: kserve-crd
+      version: "v0.20.0"
     app_version: "v0.20.0"
     namespace: kserve
     module: 2
@@ -453,12 +471,20 @@ components:
     app_version: "v0.23.0"
     namespace: kserve
     module: 2
+    image:
+      reference: ghcr.io/peopleforrester/vllm-qwen3:v0.23.0-qwen3-1.7b
+      digest: "sha256:eaf45d273e1c4a41ba3fc437f2d5f92bd6edac327d06b7210c170e9c88f19fce"
+      base: vllm/vllm-openai-cpu:v0.23.0-x86_64
+      base_digest: "sha256:6240a6bba604e607300e47490e3477211f968bdf125211bb877d19a70b8fe844"
+      resolved_on: "2026-12-16"
     notes: >
-      PyTorch Foundation (Linux Foundation). Apache-2.0. CPU image
-      vllm/vllm-openai-cpu:v0.23.0-x86_64. Serves Qwen3-1.7B (backup Qwen3-0.6B) on the
-      single t3.2xlarge node. Flags --device cpu --dtype bfloat16, VLLM_CPU_KVCACHE_SPACE 4
-      (resolved for single-node fit; was 8-16), SYS_NICE capability. Set --served-model-name
-      qwen3-1.7b. Served via KServe.
+      PyTorch Foundation (Linux Foundation). Apache-2.0. Runs the image above: the stock
+      CPU image with Qwen3-1.7B weights baked in by images/vllm-qwen3, so pods load from
+      disk with HF_HUB_OFFLINE set. Serves Qwen3-1.7B (backup Qwen3-0.6B) on the single
+      t3.2xlarge node. Flags --dtype=bfloat16 and --served-model-name=qwen3-1.7b; no
+      --device flag, which v0.23 vllm serve rejects on the CPU image. VLLM_CPU_KVCACHE_SPACE 2
+      with a 16Gi limit (the pod OOMKilled at 4 with 10Gi). SYS_NICE capability for the
+      get_mempolicy NUMA syscall, per the v0.23.0 CPU install guide. Served via KServe.
 
   - name: llm-d
     display_name: "llm-d"

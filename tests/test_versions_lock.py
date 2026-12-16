@@ -96,6 +96,8 @@ def test_lock_names_no_component_that_was_removed():
         known.add(component["name"])
         for item in component.get("bundled") or []:
             known.add(item["name"])
+        if component.get("crd_chart"):
+            known.add(component["crd_chart"]["name"])
 
     with open(generator.LOCK) as handle:
         lines = handle.read().splitlines()

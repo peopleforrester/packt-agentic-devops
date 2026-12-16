@@ -123,12 +123,18 @@ tells readers to keep the two in step. Editing a pin and stopping there breaks t
 document a reader consults to check it.
 
 ```bash
-python3 scripts/gen-versions-lock.py           # rewrite the table
-python3 scripts/gen-versions-lock.py --check   # exit 1 if it is stale
+python3 scripts/gen-versions-lock.py           # rewrite the generated tables
+python3 scripts/gen-versions-lock.py --check   # exit 1 if they are stale
 ```
 
-Only the component table is generated. Every other section of the lock file is written by hand and
-is left alone.
+Only the component table and the pinned image table are generated. Every other section of the lock
+file is written by hand and is left alone.
+
+A component's `crd_chart` moves with its `chart_version`: the CRD chart is released in lockstep, and
+`tests/test_pins_match_manifests.py` fails if the two pins differ or if any Application installs a
+chart at a version `components.yaml` does not pin. An image built here, such as the baked vLLM image,
+carries its digest and its base's digest under `image`. Rebuilding or retagging it means reading both
+digests from the registry again and updating `resolved_on`.
 
 `tests/test_versions_lock.py` fails when the two disagree, so CI catches a forgotten regeneration on
 the push rather than a reader catching it months later. That is not hypothetical: the 10 September

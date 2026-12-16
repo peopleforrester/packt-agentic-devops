@@ -8,8 +8,8 @@ versions.lock.md is the quick lookup. On 2026-09-10 a migration moved 23 pins an
 not touched, so the two disagreed on 21 of 31 rows and still advertised a component (Score) that had
 been removed. That is precisely the drift the chapter tells readers to prevent.
 
-Only the main component table is generated. Everything above and below it is prose that is written
-by hand and stays that way.
+Only the component table and the pinned image table are generated. Everything around them is prose
+that is written by hand and stays that way.
 
 Usage:
     python3 scripts/gen-versions-lock.py            # rewrite versions.lock.md in place
@@ -27,6 +27,8 @@ LOCK = os.path.join(REPO_ROOT, "versions.lock.md")
 
 HEADER = "| Component | App version | Chart | Chart version | Chart repo |"
 SEPARATOR = "|---|---|---|---|---|"
+IMAGE_HEADER = "| Component | Image | Digest | Built from | Base digest | Digests read |"
+IMAGE_SEPARATOR = "|---|---|---|---|---|---|"
 
 
 def _chart_cells(component):
@@ -62,24 +64,55 @@ def render_rows():
                 f"| {item['name']} | {item['version']} | (bundled in {chart}) | "
                 f"{chart_version} | {repo} |"
             )
+        # A CRD chart is a second Helm release from the same repo, installed in an earlier wave,
+        # so it is pinned and looked up under its own chart name.
+        crd = component.get("crd_chart")
+        if crd:
+            rows.append(
+                f"| {crd['name']} | {component['app_version']} | {crd['name']} | "
+                f"{crd['version']} | {repo} |"
+            )
     return rows
 
 
-def render_lock():
-    """Return the full lock file with only the component table replaced."""
-    with open(LOCK) as handle:
-        lines = handle.read().splitlines()
+def render_image_rows():
+    with open(COMPONENTS) as handle:
+        data = yaml.safe_load(handle)
 
+    rows = []
+    for component in data["components"]:
+        image = component.get("image")
+        if not image:
+            continue
+        name = component.get("display_name") or component["name"]
+        rows.append(
+            f"| {name} | `{image['reference']}` | `{image['digest']}` | `{image['base']}` | "
+            f"`{image['base_digest']}` | {image['resolved_on']} |"
+        )
+    return rows
+
+
+def _replace_table(lines, header, separator, rows):
     try:
-        start = lines.index(HEADER)
+        start = lines.index(header)
     except ValueError:
-        raise SystemExit(f"{LOCK}: could not find the component table header:\n  {HEADER}")
+        raise SystemExit(f"{LOCK}: could not find the table header:\n  {header}")
 
     end = start + 2
     while end < len(lines) and lines[end].startswith("|"):
         end += 1
 
-    return "\n".join(lines[:start] + [HEADER, SEPARATOR] + render_rows() + lines[end:]) + "\n"
+    return lines[:start] + [header, separator] + rows + lines[end:]
+
+
+def render_lock():
+    """Return the full lock file with only the generated tables replaced."""
+    with open(LOCK) as handle:
+        lines = handle.read().splitlines()
+
+    lines = _replace_table(lines, HEADER, SEPARATOR, render_rows())
+    lines = _replace_table(lines, IMAGE_HEADER, IMAGE_SEPARATOR, render_image_rows())
+    return "\n".join(lines) + "\n"
 
 
 def main():

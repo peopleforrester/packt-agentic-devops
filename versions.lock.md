@@ -48,16 +48,29 @@ current cluster, use `main` and expect these numbers to change.
 | OTel Operator | 0.158.0 | opentelemetry-operator | 0.122.0 | open-telemetry.github.io/opentelemetry-helm-charts |
 | Gateway API | v1.6.2 | n/a (kubectl) | n/a | n/a |
 | kgateway | v2.4.4 | kgateway | v2.4.4 | oci://cr.kgateway.dev/kgateway-dev/charts |
+| kgateway-crds | v2.4.4 | kgateway-crds | v2.4.4 | oci://cr.kgateway.dev/kgateway-dev/charts |
 | agentgateway | v1.5.0 | agentgateway | v1.5.0 | oci://cr.agentgateway.dev/charts |
+| agentgateway-crds | v1.5.0 | agentgateway-crds | v1.5.0 | oci://cr.agentgateway.dev/charts |
 | kagent | v0.10.0 | kagent | 0.10.0 | oci://ghcr.io/kagent-dev/kagent/helm |
+| kagent-crds | v0.10.0 | kagent-crds | 0.10.0 | oci://ghcr.io/kagent-dev/kagent/helm |
 | LLM Guard | 0.3.16 | n/a (library) | n/a | n/a |
 | OpenLLMetry | traceloop-sdk 0.61.0 | n/a (library) | n/a | n/a |
 | KServe | v0.20.0 | kserve-resources | v0.20.0 | oci://ghcr.io/kserve/charts |
+| kserve-crd | v0.20.0 | kserve-crd | v0.20.0 | oci://ghcr.io/kserve/charts |
 | vLLM | v0.23.0 | n/a (kubectl) | n/a | n/a |
 | llm-d | v0.7.0 | n/a (kustomize) | n/a | n/a |
 | MCP demo server | everything-2025-11-25 | n/a (kubectl) | n/a | n/a |
 | Gitea | 1.27.0 | gitea | 12.7.0 | dl.gitea.com/charts/ |
 | Self-service templates | built-live-module-3 | n/a (kubectl) | n/a | n/a |
+
+## Pinned images
+
+Images built in this repository rather than pulled stock. A tag can be pushed over, so each is
+pinned by digest as well, with the date the digests were read from the registry.
+
+| Component | Image | Digest | Built from | Base digest | Digests read |
+|---|---|---|---|---|---|
+| vLLM | `ghcr.io/peopleforrester/vllm-qwen3:v0.23.0-qwen3-1.7b` | `sha256:eaf45d273e1c4a41ba3fc437f2d5f92bd6edac327d06b7210c170e9c88f19fce` | `vllm/vllm-openai-cpu:v0.23.0-x86_64` | `sha256:6240a6bba604e607300e47490e3477211f968bdf125211bb877d19a70b8fe844` | 2026-12-16 |
 
 ## CPU model
 

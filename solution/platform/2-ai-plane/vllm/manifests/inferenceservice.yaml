@@ -95,8 +95,8 @@ spec:
           initialDelaySeconds: 120
           periodSeconds: 30
         securityContext:
-          # vLLM CPU needs SYS_NICE for thread affinity; drop everything else. The base
-          # image declares a non-numeric root USER, so pin an explicit numeric UID: kubelet
+          # vLLM CPU needs SYS_NICE for get_mempolicy, the NUMA memory-policy syscall (vLLM
+          # v0.23.0 CPU install guide); drop everything else. The base image declares a non-numeric root USER, so pin an explicit numeric UID: kubelet
           # can then verify non-root, and the container runs as 1001 instead of root.
           runAsNonRoot: true
           runAsUser: 1001
