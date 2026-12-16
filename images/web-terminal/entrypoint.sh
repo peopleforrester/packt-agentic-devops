@@ -114,6 +114,10 @@ BRC
 # the Gitea-wired ~/workshop with the shell and the agent, so a file edited in any tab is visible in the
 # others. Auth/exposure are upstream, same as ttyd. Each runs under a restart loop so a crash self-recovers
 # without waiting for a pod restart; a pod restart still recovers everything via the ttyd liveness probe.
+# Their logs go to the student's XDG state directory, not the system tempdir, so they sit in the home the
+# image owns, next to the rest of the student's state.
+LOG_DIR="$HOME/.local/state/workshop"
+mkdir -p "$LOG_DIR"
 run_service() {
   local name="$1"; shift
   while true; do
@@ -127,7 +131,7 @@ run_service code-server code-server \
   --auth none \
   --disable-telemetry --disable-update-check \
   --app-name 'Workshop IDE' \
-  "$HOME/workshop" >/tmp/code-server.log 2>&1 &
+  "$HOME/workshop" >"$LOG_DIR/code-server.log" 2>&1 &
 
 # Jupyter AI (v3) talks to agent CLIs over ACP rather than calling a model API itself, so it is wired to
 # Bedrock the same way the Workshop Tutor is: the agent it spawns inherits these env vars and therefore
@@ -145,7 +149,7 @@ run_service jupyter "$HOME/.jupyter-venv/bin/jupyter" lab \
   --ServerApp.allow_remote_access=True \
   --ServerApp.trust_xheaders=True \
   --ServerApp.disable_check_xsrf=True \
-  --ServerApp.root_dir="$HOME/workshop" >/tmp/jupyter.log 2>&1 &
+  --ServerApp.root_dir="$HOME/workshop" >"$LOG_DIR/jupyter.log" 2>&1 &
 
 # Workshop Tutor: a second ttyd on :7682 (proxied at /tutor/) serving Claude Code on Amazon Bedrock in a
 # read-only tutor posture (see /opt/tutor/launch.sh). It shares this container's filesystem, so it reads
@@ -155,11 +159,11 @@ run_service tutor ttyd -p 7682 -W -b /tutor \
   -t fontSize=15 \
   -t cursorStyle=bar \
   -t 'theme={"background":"#0f1117","foreground":"#e6e1f0","cursor":"#FA7040","cursorAccent":"#0f1117"}' \
-  /opt/tutor/launch.sh >/tmp/tutor.log 2>&1 &
+  /opt/tutor/launch.sh >"$LOG_DIR/tutor.log" 2>&1 &
 
 # Proactive watch: when the terminal transcript shows a failure, post a one-line nudge (a lab-page banner)
 # offering the Tutor tab. Rate-limited and secret-scrubbed. See /opt/tutor/watch.sh.
-run_service tutor-watch /opt/tutor/watch.sh >/tmp/tutor-watch.log 2>&1 &
+run_service tutor-watch /opt/tutor/watch.sh >"$LOG_DIR/tutor-watch.log" 2>&1 &
 
 # -W writable (interactive); -b serves under /terminal so a fronting router can proxy it on a subpath.
 # Auth/exposure are handled upstream by the per-student router; this is the student's own cluster.

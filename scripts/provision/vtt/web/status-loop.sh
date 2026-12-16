@@ -6,7 +6,9 @@ set -uo pipefail
 
 readonly SA=/var/run/secrets/kubernetes.io/serviceaccount
 readonly OUT=/run/status/status.json
-export HOME=/tmp
+# kubectl writes its kubeconfig under $HOME. This sidecar runs the web-terminal image as uid 1000, the
+# image's `student` user, so the image-owned home holds it rather than the system tempdir.
+export HOME=/home/student
 
 setup_kubeconfig() {
     kubectl config set-cluster this --server="https://kubernetes.default.svc" \
