@@ -219,3 +219,8 @@ in CI. The workflow now calls `scripts/run-tests.sh`, the declared Test command,
 local gate run the same two suites. The script needs uv, so the workflow adds
 `astral-sh/setup-uv@v10` (v10.4.2 was the latest release on December 16, 2026).
 (December 16, 2026)
+
+Amended the same day: `@v10` never resolved. setup-uv has published only full `vX.Y.Z` tags
+since v8 (the last major tag is `v7`), so the `suite` job failed at setup on staging before any
+test ran. The workflow pins `astral-sh/setup-uv@v10.4.2`, and `tests/test_ci_workflows.py`
+fails if a bare major ref for setup-uv returns. (December 16, 2026)

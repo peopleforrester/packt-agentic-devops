@@ -21,8 +21,9 @@ jobs:
           python-version: "3.12"
       # uv runs both suites: the root suite with its test dependencies supplied by --with, and the
       # distribution app in its own locked project, which pyproject.toml keeps out of the root
-      # collection.
-      - uses: astral-sh/setup-uv@v10
+      # collection. setup-uv publishes no floating major tags from v8 on, so the ref is a full
+      # version: `@v10` does not resolve and fails the job before any step runs.
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Run the cluster-free suites
         # The same script is the declared Test command, so CI and the local gate run one set of
         # tests: the platform suite and the distribution app's test_app.py.
