@@ -42,17 +42,43 @@ spec:
           # Tempo, so logs and traces are invisible in Grafana and the phase-2 datasource
           # check fails. Wire both to their in-cluster Services: the Loki gateway (port 80)
           # and the Tempo query API (port 3200).
+          #
+          # The two datasources also link to each other, so a gateway access-log line opens its
+          # trace and a trace opens its log lines. Loki's OTLP ingest stores a record's trace ID as
+          # the structured metadata key trace_id (pkg/loghttp/push/otlp.go at Loki v3.7.7), not in
+          # the line body; agentgateway's access-log records have an empty body. So the Loki link
+          # matches the trace_id label (matcherType label matches structured metadata too), and the
+          # Tempo link filters on that key in a custom query, because Grafana's default trace-to-logs
+          # query searches the line body for the trace ID and finds nothing. The chart writes these
+          # values into a Grafana provisioning file, where $ starts an environment variable, so the
+          # link variables are written $${...} to reach Grafana as ${...}.
           additionalDataSources:
             - name: Loki
               type: loki
               uid: loki
               access: proxy
               url: http://loki-gateway.observability.svc
+              jsonData:
+                derivedFields:
+                  - name: TraceID
+                    matcherType: label
+                    matcherRegex: trace_id
+                    datasourceUid: tempo
+                    url: "$${__value.raw}"
+                    urlDisplayLabel: View trace
             - name: Tempo
               type: tempo
               uid: tempo
               access: proxy
               url: http://tempo.observability.svc:3200
+              jsonData:
+                tracesToLogsV2:
+                  datasourceUid: loki
+                  # The access-log record is emitted when the request completes, after the span ends.
+                  spanStartTimeShift: "-1m"
+                  spanEndTimeShift: "1m"
+                  customQuery: true
+                  query: '{service_name=~".+"} | trace_id="$${__trace.traceId}"'
   destination:
     server: https://kubernetes.default.svc
     namespace: observability

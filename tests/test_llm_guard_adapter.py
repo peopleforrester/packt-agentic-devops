@@ -145,6 +145,19 @@ def test_a_flagged_scan_is_a_reject_agentgateway_can_parse(adapter):
     assert "blocked" in json.loads(action["body"])["error"]["message"].lower()
 
 
+def test_the_reject_body_is_one_the_phase_5_gate_reads_as_llm_guards_verdict(adapter):
+    # agentgateway passes the reject body and status to the client; scripts/guard_verdict.py counts
+    # a refusal as LLM Guard's only when that body names the scanner.
+    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    from guard_verdict import judge_injection
+
+    action = adapter.verdict(
+        "request", [{"is_valid": False, "scanners": {"PromptInjection": 1.0}}]
+    )["action"]
+    result = judge_injection(action["status_code"], action["body"])
+    assert result.ok, result.reason
+
+
 def test_a_scan_with_no_verdict_is_an_error_not_a_pass(adapter):
     with pytest.raises(adapter.ScanError):
         adapter.verdict("request", [{"detail": "Request timeout."}])

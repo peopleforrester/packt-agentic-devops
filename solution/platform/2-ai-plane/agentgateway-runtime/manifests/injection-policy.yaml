@@ -17,6 +17,11 @@
 # tests/test_llm_guard_adapter.py. Not yet checked on a cluster: that the scanner's model loads
 # and blocks the B09 fixture end to end (tests/test_phase_5_agent_runtime.py does that).
 #
+# On a detection the adapter rejects with a 4xx and a body carrying LLM Guard's scanner result,
+# which names the scanner (`PromptInjection`); agentgateway hands both to the client unchanged.
+# That name is how the Phase 5 gate and the smoke test tell LLM Guard's verdict apart from
+# agentgateway's own FailClosed 503, a 404 or a model error (scripts/guard_verdict.py).
+#
 # failureMode FailClosed is deliberate. If the scanner is unreachable, prompts are refused rather
 # than passed unscanned: a guardrail that fails open is one an attacker only has to knock over.
 #
