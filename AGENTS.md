@@ -15,7 +15,14 @@ Every one of these produces a component that reports Synced, reports Healthy, an
 5. **Hardcoded credentials that drift.** Read shared credentials from one Secret, never a second copy in a Job manifest.
 6. **A custom resource ArgoCD cannot assess.** ArgoCD reports Healthy for anything it has no health check for, so a broken `MCPServer` or `Agent` shows green. `solution/platform/0-bootstrap/argocd-values.yaml` carries the checks and `tests/test_argocd_health_checks.py` fails if a new kind arrives unassessed.
 
-`tests/test_platform_contract.py` asserts 1 through 5. Run the cluster-free suite after any manifest change:
+`tests/test_fleet_contract.py` asserts part of 1 through 3, and nothing static asserts 4 or 5:
+
+- Class 1: the load balancer controller ships both placeholders, and the Gitea seed job substitutes them and exits non-zero if any `REPLACE_WITH_` survives. No test runs the repo-wide grep above, so a placeholder elsewhere passes the suite.
+- Class 2: only the OpenBao seed job is checked for its numeric `runAsUser`. The other images named above are not.
+- Class 3: every `application.yaml` under `solution/platform/` is checked for a repository that repeats its registry host.
+- Classes 4 and 5: no static test. Check them by hand.
+
+Run the cluster-free suite after any manifest change:
 
 ```bash
 uv run --with pytest --with pyyaml --with jsonschema python -m pytest -q
