@@ -1,0 +1,130 @@
+From 02a5aeda1ad018c1783b0748e7e4ae6bd79ebc87 Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Wed, 16 Dec 2026 16:17:19 -0500
+Subject: [PATCH] Back Alertmanager with a gp3 PVC and require one Bound claim
+ each
+
+kube-prometheus-stack left alertmanagerSpec.storage at the chart default of {},
+so the operator ran Alertmanager on an emptyDir and lost silences and the
+notification log on every restart, against phase 2's "Prometheus and
+Alertmanager on gp3 PVCs". Alertmanager now claims a 2Gi gp3 ReadWriteOnce
+volume.
+
+The phase 2 gate matched claims by substring and passed on the Prometheus
+claim alone. It now requires a Bound claim for each, told apart by the claim
+template prefix, since the Alertmanager claim's name also contains
+"prometheus". test_observability_storage.py holds both storage blocks in the
+values without a cluster.
+---
+ .../kube-prometheus-stack/application.yaml    | 13 ++++++
+ tests/test_observability_storage.py           | 43 +++++++++++++++++++
+ tests/test_phase_2_observability.py           | 19 ++++----
+ 3 files changed, 66 insertions(+), 9 deletions(-)
+ create mode 100644 tests/test_observability_storage.py
+
+diff --git a/solution/platform/1-foundation/kube-prometheus-stack/application.yaml b/solution/platform/1-foundation/kube-prometheus-stack/application.yaml
+index 59466f5..63eb916 100644
+--- a/solution/platform/1-foundation/kube-prometheus-stack/application.yaml
++++ b/solution/platform/1-foundation/kube-prometheus-stack/application.yaml
+@@ -36,6 +36,19 @@ spec:
+                   resources:
+                     requests:
+                       storage: 10Gi
++        # Alertmanager's notification log and silences on a gp3 PVC as well. The chart
++        # defaults alertmanagerSpec.storage to {}, which the operator backs with an emptyDir,
++        # so every silence would vanish when the pod restarts.
++        alertmanager:
++          alertmanagerSpec:
++            storage:
++              volumeClaimTemplate:
++                spec:
++                  storageClassName: gp3
++                  accessModes: ["ReadWriteOnce"]
++                  resources:
++                    requests:
++                      storage: 2Gi
+         grafana:
+           enabled: true
+           # The stack provisions Prometheus and Alertmanager as datasources but not Loki or
+diff --git a/tests/test_observability_storage.py b/tests/test_observability_storage.py
+new file mode 100644
+index 0000000..3b8b171
+--- /dev/null
++++ b/tests/test_observability_storage.py
+@@ -0,0 +1,43 @@
++# ABOUTME: Asserts Prometheus and Alertmanager each ask for a gp3 PVC in the kube-prometheus-stack
++# ABOUTME: values, as phase 2 requires. Without one the operator backs the pod with an emptyDir.
++import os
++
++import yaml
++
++from conftest import REPO_ROOT
++
++STACK_APP = os.path.join(
++    REPO_ROOT, "solution", "platform", "1-foundation", "kube-prometheus-stack", "application.yaml"
++)
++# Where the chart reads each storage block: prometheusSpec.storageSpec and
++# alertmanagerSpec.storage. Both default to {}, which the operator turns into an emptyDir.
++STORAGE_PATHS = {
++    "prometheus": ("prometheus", "prometheusSpec", "storageSpec"),
++    "alertmanager": ("alertmanager", "alertmanagerSpec", "storage"),
++}
++EXPECTED_SIZES = {"prometheus": "10Gi", "alertmanager": "2Gi"}
++
++
++def _values():
++    app = yaml.safe_load(open(STACK_APP))
++    return app["spec"]["source"]["helm"]["valuesObject"]
++
++
++def _claim_spec(component):
++    node = _values()
++    for key in STORAGE_PATHS[component]:
++        node = (node or {}).get(key)
++    assert node, (
++        f"{component} has no storage block at {'.'.join(STORAGE_PATHS[component])}; the operator "
++        "backs it with an emptyDir and its data is lost on every restart"
++    )
++    return node["volumeClaimTemplate"]["spec"]
++
++
++def test_prometheus_and_alertmanager_each_claim_a_gp3_volume():
++    for component, size in EXPECTED_SIZES.items():
++        spec = _claim_spec(component)
++        assert spec.get("storageClassName") == "gp3", f"{component} storage class is {spec}"
++        assert spec.get("accessModes") == ["ReadWriteOnce"], f"{component} access modes are {spec}"
++        requested = spec.get("resources", {}).get("requests", {}).get("storage")
++        assert requested == size, f"{component} requests {requested}, expected {size}"
+diff --git a/tests/test_phase_2_observability.py b/tests/test_phase_2_observability.py
+index 47f5b34..b861005 100644
+--- a/tests/test_phase_2_observability.py
++++ b/tests/test_phase_2_observability.py
+@@ -14,15 +14,16 @@ def test_observability_apps_healthy():
+ 
+ 
+ def test_prometheus_and_alertmanager_pvcs_bound():
+-    obj = get_json("get", "pvc", "-n", "observability")
+-    relevant = [
+-        p for p in obj.get("items", [])
+-        if any(k in p["metadata"]["name"] for k in ("prometheus", "alertmanager"))
+-    ]
+-    assert relevant, "no Prometheus/Alertmanager PVCs found"
+-    for pvc in relevant:
+-        phase = pvc.get("status", {}).get("phase")
+-        assert phase == "Bound", f"{pvc['metadata']['name']} is {phase}, not Bound"
++    # Each needs its own Bound claim. The operator names a claim after its claim template,
++    # prometheus-<name>-db or alertmanager-<name>-db, so the prefix tells them apart; a substring
++    # match would not, because the Alertmanager claim's name also contains "prometheus".
++    claims = get_json("get", "pvc", "-n", "observability").get("items", [])
++    for kind in ("prometheus", "alertmanager"):
++        phases = {
++            p["metadata"]["name"]: p.get("status", {}).get("phase")
++            for p in claims if p["metadata"]["name"].startswith(f"{kind}-")
++        }
++        assert "Bound" in phases.values(), f"no Bound {kind} PVC in observability: {phases}"
+ 
+ 
+ def test_collector_daemonset_ready_on_each_node():
+-- 
+2.47.3
+

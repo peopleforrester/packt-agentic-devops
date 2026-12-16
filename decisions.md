@@ -73,3 +73,15 @@ Answer: `docs/workshop-overview.md` carried the workshop's date and start time t
 Decided by: hecaton's run on #39, following the issue's instruction to replace a copy with a pointer.
 
 What it changes: `tests/test_repo_identity.py` fails if the overview carries the date, the start time or the KCD Texas record again, or stops pointing at conference-knowledge.
+
+## Alertmanager gets the gp3 PVC the phase 2 spec names (issue #53)
+
+Date: 2026-12-16
+
+Question: the issue makes the fix conditional on Michael choosing the platform route in packt-b41697#5, the book issue this one was found from; this run could not read that issue, so what the other route is was not checked. Should this repo wait for that choice?
+
+Answer: no, for this repo. `spec/phases/phase-2-observability.md` lists "Prometheus and Alertmanager on gp3 PVCs" as an output and "Prometheus and Alertmanager PVCs are Bound" as a criterion, so the manifest was out of step with its own spec whatever the book does. The kube-prometheus-stack Application now gives Alertmanager a 2Gi gp3 ReadWriteOnce claim, and the phase 2 gate requires a Bound claim for each of Prometheus and Alertmanager. The publisher's copy carries the same choice into the printed book's companion, so it waits as `publisher-patches/alertmanager-gp3-pvc.patch`, and whether it is pushed stays with the packt-b41697#5 choice.
+
+Decided by: hecaton's run on #53, from the phase 2 spec.
+
+What it changes: `tests/test_observability_storage.py` fails if either storage block leaves the values. The claim is not yet seen Bound on a live cluster.
