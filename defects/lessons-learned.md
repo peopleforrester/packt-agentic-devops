@@ -63,8 +63,10 @@ only the baked scaffold `app-config.yaml`. None of the workshop config in
 
 - Set `backstage.args: ["--config", "app-config.production.yaml"]`. The production config is
   complete (it has baseUrl, listen, database, auth, integrations, catalog), so load it
-  **alone**. Loading the scaffold config too pulls in its `../../examples/*` file locations,
-  which are absent from the image and leave the catalog empty.
+  **alone**; the scaffold config adds nothing it needs. Loading both would not empty the
+  catalog: Backstage replaces arrays wholesale when it merges config files, so the production
+  `catalog.locations` replaces the scaffold's `../../examples/*` locations rather than adding
+  to them.
 - `backstage.appConfig` **replaces** the base config rather than appending, so a small
   overlay crashes the backend on missing `backend.baseUrl`. It is not a way to add one value.
 - The production config needs per-cluster env (base URL, gitea creds, an ArgoCD token). A

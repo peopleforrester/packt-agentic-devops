@@ -1,0 +1,80 @@
+From 5221b7051a53931751b2b97e6a0f38e633232065 Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Wed, 16 Dec 2026 12:40:06 -0500
+Subject: [PATCH] Stop the Phase 3 spec promising TechDocs and PostgreSQL
+
+The Phase 3 spec listed TechDocs rendering and a PostgreSQL-backed
+Backstage as outputs, and the build overview repeated TechDocs. The
+build produces neither: the image carries no mkdocs, and the Backstage
+Application sets postgresql.enabled: false with the catalog on in-memory
+SQLite. The spec now records both as key decisions, so a build agent
+reading it does not try to deliver them.
+
+The Backstage Application comment gave a wrong reason for loading the
+production config alone. Backstage replaces config arrays wholesale, so
+loading the scaffold config too would not pull its example locations
+into the catalog. The comment now says so, matching chapter 5.
+---
+ solution/platform/1-foundation/backstage/application.yaml | 7 ++++---
+ spec/BUILD-SPEC.md                                        | 2 +-
+ spec/phases/phase-3-portal.md                             | 5 +++--
+ 3 files changed, 8 insertions(+), 6 deletions(-)
+
+diff --git a/solution/platform/1-foundation/backstage/application.yaml b/solution/platform/1-foundation/backstage/application.yaml
+index 78cd3ce..9f127a3 100644
+--- a/solution/platform/1-foundation/backstage/application.yaml
++++ b/solution/platform/1-foundation/backstage/application.yaml
+@@ -36,9 +36,10 @@ spec:
+           # The chart runs `node packages/backend`, which without args loads only the baked
+           # scaffold app-config.yaml, so none of the workshop config took effect and the
+           # catalog 401'd (this was the root of D15/D19). app-config.production.yaml is a
+-          # complete config, so load it alone: loading the scaffold config too pulls in its
+-          # example file locations, which are absent from the image and leave the catalog
+-          # empty.
++          # complete config, so load it alone: the scaffold config adds nothing it needs. Loading
++          # both would not empty the catalog: Backstage replaces arrays wholesale when it
++          # merges config files, so the production catalog.locations would replace the
++          # scaffold's example locations rather than add to them.
+           args:
+             - "--config"
+             - "app-config.production.yaml"
+diff --git a/spec/BUILD-SPEC.md b/spec/BUILD-SPEC.md
+index ba0771b..413e4db 100644
+--- a/spec/BUILD-SPEC.md
++++ b/spec/BUILD-SPEC.md
+@@ -84,7 +84,7 @@ Nine phases, 0 through 8. Each maps to a chapter of the book: chapter = phase +
+ | 0 | Preflight | 2 | Confirm the bare cluster, credentials, agent registration, and tooling. Read this spec and `components.yaml`. Install nothing. |
+ | 1 | GitOps bootstrap and core foundation | 3 | Install ArgoCD (server-side), clone and point at the repo, then the App-of-Apps brings up cert-manager, OpenBao, External Secrets Operator, and Kyverno. |
+ | 2 | Observability plane | 4 | kube-prometheus-stack, Loki, Tempo, the OpenTelemetry Collector and Operator. |
+-| 3 | Developer portal | 5 | Backstage (catalog, TechDocs, scaffolder, ArgoCD plugin), KEDA, and the Argo extensions (Workflows, Events, Rollouts). That completes the foundation: a working IDP. |
++| 3 | Developer portal | 5 | Backstage (catalog, scaffolder, ArgoCD plugin), KEDA, and the Argo extensions (Workflows, Events, Rollouts). That completes the foundation: a working IDP. |
+ | 4 | AI gateway plane | 6 | Gateway API CRDs, kgateway, agentgateway with client-certificate mTLS, the prompt guardrail, and audit access logging. The AI-plane Kyverno policies are defined here in audit mode, so the AI plane is governed from birth. |
+ | 5 | Agent runtime and safety | 7 | kagent and an Agent CRD, LLM Guard, OpenLLMetry wiring. The agent calls an MCP server through agentgateway; a prompt-injection attempt is blocked. |
+ | 6 | Model serving | 8 | KServe with a small in-cluster vLLM model, and llm-d shown as the scheduling layer. The agent trace lands in Tempo. That completes the AI plane. |
+diff --git a/spec/phases/phase-3-portal.md b/spec/phases/phase-3-portal.md
+index 96be206..12dba87 100644
+--- a/spec/phases/phase-3-portal.md
++++ b/spec/phases/phase-3-portal.md
+@@ -5,10 +5,9 @@
+ **Inputs:** Phases 1 and 2 complete. A pre-built Backstage image (Backstage is never built from source live).
+ 
+ **Outputs:**
+-- Backstage (chart 2.8.2, app on the 1.51 line) deployed from the pre-built image, catalog populated, TechDocs rendering, the ArgoCD plugin showing live sync state
++- Backstage (chart 2.8.2, app on the 1.51 line) deployed from the pre-built image, catalog populated, the ArgoCD plugin showing live sync state
+ - KEDA (chart 2.20.1) for event-driven pod autoscaling
+ - Argo Workflows (chart 1.0.16, app v4.0.6), Argo Events (chart 2.4.22, app v1.9.10), Argo Rollouts (chart 2.41.0, app v1.9.0)
+-- Backstage backed by PostgreSQL
+ 
+ **Test criteria (tests/test_phase_3_portal.py):**
+ - The backstage, keda, argo-workflows, argo-events, argo-rollouts Applications are Synced and Healthy
+@@ -23,5 +22,7 @@
+ - Scaffolder templates are `scaffolder.backstage.io/v1beta3` with Nunjucks; the GitHub auth backend module is `@backstage/plugin-auth-backend-module-github-provider`. Guest auth is the default here, with the GitHub OAuth wiring present but commented out. Switch it on if you have an OAuth app; the catalog and scaffolder work either way.
+ - Argo Workflows full CRDs install server-side (they exceed the client-side annotation limit). Argo Events needs an explicit JetStream EventBus, not the deprecated STAN.
+ - KEDA is pod autoscaling, distinct from node provisioning.
++- The catalog store is SQLite in memory, set in the image's `app-config.production.yaml`. The chart's bundled PostgreSQL is disabled (`postgresql.enabled: false`), so there is no database StatefulSet or PVC.
++- TechDocs is not a phase output. The image carries no mkdocs, so the local TechDocs generator has nothing to run.
+ 
+ **Stop here.** Output the completion promise and wait. Open the portal and confirm all three: the catalog has entities, the scaffolder lists a template, and the ArgoCD tab shows live Application state.
+-- 
+2.47.3
+

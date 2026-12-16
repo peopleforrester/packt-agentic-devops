@@ -5,10 +5,9 @@
 **Inputs:** Phases 1 and 2 complete. A pre-built Backstage image (Backstage is never built from source live).
 
 **Outputs:**
-- Backstage (chart 2.8.2, app on the 1.51 line) deployed from the pre-built image, catalog populated, TechDocs rendering, the ArgoCD plugin showing live sync state
+- Backstage (chart 2.8.2, app on the 1.51 line) deployed from the pre-built image, catalog populated, the ArgoCD plugin showing live sync state
 - KEDA (chart 2.20.1) for event-driven pod autoscaling
 - Argo Workflows (chart 1.0.16, app v4.0.6), Argo Events (chart 2.4.22, app v1.9.10), Argo Rollouts (chart 2.41.0, app v1.9.0)
-- Backstage backed by PostgreSQL
 
 **Test criteria (tests/test_phase_3_portal.py):**
 - The backstage, keda, argo-workflows, argo-events, argo-rollouts Applications are Synced and Healthy
@@ -23,5 +22,7 @@
 - Scaffolder templates are `scaffolder.backstage.io/v1beta3` with Nunjucks; the GitHub auth backend module is `@backstage/plugin-auth-backend-module-github-provider`. Presenter cluster uses real GitHub OAuth; attendee clusters use guest auth with the OAuth wiring present but commented.
 - Argo Workflows full CRDs install server-side (they exceed the client-side annotation limit). Argo Events needs an explicit JetStream EventBus, not the deprecated STAN.
 - KEDA is pod autoscaling, distinct from node provisioning.
+- The catalog store is SQLite in memory, set in the image's `app-config.production.yaml`. The chart's bundled PostgreSQL is disabled (`postgresql.enabled: false`), so there is no database StatefulSet or PVC.
+- TechDocs is not a phase output. The image carries no mkdocs, so the local TechDocs generator has nothing to run.
 
 **Stop here.** Output the completion promise and wait. The presenter shows the working IDP: portal, catalog, live ArgoCD state.

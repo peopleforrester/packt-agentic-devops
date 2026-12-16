@@ -84,7 +84,7 @@ The build maps to the four-hour run of show: an opening, three modules, and a wr
 | 0 | Preflight | Opening | Confirm the bare cluster, credentials, agent registration, and tooling. Read this spec and `components.yaml`. Install nothing. |
 | 1 | GitOps bootstrap and core foundation | Module 1 | Install ArgoCD (server-side), clone and point at the repo, then the App-of-Apps brings up cert-manager, OpenBao, External Secrets Operator, and Kyverno. |
 | 2 | Observability plane | Module 1 | kube-prometheus-stack, Loki, Tempo, the OpenTelemetry Collector and Operator. |
-| 3 | Developer portal | Module 1 | Backstage (catalog, TechDocs, scaffolder, ArgoCD plugin), KEDA, and the Argo extensions (Workflows, Events, Rollouts). End of Module 1: a working IDP. |
+| 3 | Developer portal | Module 1 | Backstage (catalog, scaffolder, ArgoCD plugin), KEDA, and the Argo extensions (Workflows, Events, Rollouts). End of Module 1: a working IDP. |
 | 4 | AI gateway plane | Module 2 | Gateway API CRDs, kgateway, agentgateway with client-certificate mTLS, the prompt guardrail, and audit access logging. The AI-plane Kyverno policies are defined here in audit mode, so the AI plane is governed from birth. |
 | 5 | Agent runtime and safety | Module 2 | kagent and an Agent CRD, LLM Guard, OpenLLMetry wiring. The agent calls an MCP server through agentgateway; a prompt-injection attempt is blocked. |
 | 6 | Model serving | Module 2 | KServe with a small in-cluster vLLM model, and llm-d shown as the scheduling layer. The agent trace lands in Tempo. End of Module 2: AI-native. |

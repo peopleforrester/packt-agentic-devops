@@ -36,9 +36,11 @@ spec:
           # The chart runs `node packages/backend`, which without args loads only the baked
           # scaffold app-config.yaml, so none of the workshop config took effect and the
           # catalog 401'd (this was the root of D15/D19). app-config.production.yaml is a
-          # complete config, so load it alone: loading the scaffold config too pulls in its
-          # example file locations, which are absent from the image and leave the catalog
-          # empty. Full write-up in prds/4-backstage-config-wiring.md.
+          # complete config, so load it alone: the scaffold config adds nothing it needs. Loading
+          # both would not empty the catalog: Backstage replaces arrays wholesale when it
+          # merges config files, so the production catalog.locations would replace the
+          # scaffold's example locations rather than add to them.
+          # Full write-up in prds/4-backstage-config-wiring.md.
           args:
             - "--config"
             - "app-config.production.yaml"
