@@ -11,12 +11,16 @@ shared default). Set both:
 ```bash
 export KUBECONFIG_FILE=/tmp/<cluster>.kubeconfig
 export EXPECTED_CONTEXT=<substring of the cluster context, e.g. adwc>
-uv run --with pytest --with pyyaml python -m pytest tests/ -q
+bash scripts/run-e2e-tests.sh
 ```
 
-Without `KUBECONFIG_FILE`, the cluster-dependent tests skip (only the components-pinned
-check in phase 0 runs). If the current context does not contain `EXPECTED_CONTEXT`, the
-run aborts before touching anything.
+Without `KUBECONFIG_FILE`, the script refuses to start, and a phase gate run any other way
+fails every cluster-dependent test instead of skipping it, so a run with no cluster can never
+pass. If the current context does not contain `EXPECTED_CONTEXT`, the run aborts before
+touching anything.
+
+The cluster-free tests in this directory are the Test command, `bash scripts/run-tests.sh`,
+which leaves every `test_phase_*.py` file out of collection.
 
 ## Markers
 
