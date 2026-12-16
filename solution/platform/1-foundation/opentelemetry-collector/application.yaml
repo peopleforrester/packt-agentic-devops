@@ -47,12 +47,25 @@ spec:
               endpoint: tempo.observability.svc:4317
               tls:
                 insecure: true
+            # Loki 3.x ingests OTLP natively at /otlp; otlphttp appends /v1/logs. The loki
+            # exporter is not in the k8s distribution, and Loki's own docs point at OTLP.
+            # SingleBinary mode serves the push API on the loki Service, port 3100, and
+            # auth_enabled is false, so no tenant header is needed.
+            otlphttp/loki:
+              endpoint: http://loki.observability.svc:3100/otlp
           service:
             pipelines:
               traces:
                 receivers: [otlp]
                 processors: [memory_limiter, resourcedetection, batch]
                 exporters: [otlp/tempo]
+              # The agentgateway audit policy sends access logs here over OTLP. Without this
+              # entry the chart's default logs pipeline applies, whose only exporter is debug,
+              # so every audit record lands on the collector's stdout and never reaches Loki.
+              logs:
+                receivers: [otlp]
+                processors: [memory_limiter, resourcedetection, batch]
+                exporters: [otlphttp/loki]
   destination:
     server: https://kubernetes.default.svc
     namespace: observability

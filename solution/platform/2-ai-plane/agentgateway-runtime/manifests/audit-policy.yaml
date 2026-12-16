@@ -30,7 +30,8 @@ spec:
   frontend:
     accessLog:
       otlp:
-        # The collector the observability plane already runs; it forwards to Tempo. Sending audit
+        # The collector the observability plane already runs; it forwards traces to Tempo and logs,
+        # these records included, to Loki through its logs pipeline. Sending audit
         # to the same collector as traces means one pipeline to operate and one place where a
         # dropped record shows up, rather than a second path that can fail silently.
         backendRef:

@@ -357,6 +357,57 @@ def test_audit_logging_is_actually_configured():
         assert otlp.get("backendRef", {}).get("name"), "otlp requires a backendRef name"
 
 
+COLLECTOR_APP = os.path.join(
+    REPO_ROOT, "solution", "platform", "1-foundation", "opentelemetry-collector", "application.yaml"
+)
+LOKI_OTLP_ENDPOINT = "http://loki.observability.svc:3100/otlp"
+
+
+def test_audit_logs_reach_loki_not_the_debug_exporter():
+    """An access log that reaches the collector is not yet an audit record anyone can query.
+
+    The collector Application once defined only a traces pipeline, so the audit records fell
+    through to the chart's default logs pipeline, whose only exporter is debug: they were printed
+    to the collector's stdout and never stored. Every Application stayed green. This follows the
+    audit policy's backendRef to the collector and asserts the collector's logs pipeline takes
+    OTLP in and sends it to Loki's OTLP endpoint.
+    """
+    sinks = [
+        d["spec"]["frontend"]["accessLog"]["otlp"]["backendRef"]
+        for _f, d in _manifest_docs()
+        if d["kind"] == "AgentgatewayPolicy"
+        and ((d["spec"].get("frontend", {}) or {}).get("accessLog") or {}).get("otlp")
+    ]
+    assert sinks, "no AgentgatewayPolicy ships access logs over OTLP"
+
+    app = yaml.safe_load(open(COLLECTOR_APP))
+    release = app["spec"]["source"]["helm"].get("releaseName", app["metadata"]["name"])
+    namespace = app["spec"]["destination"]["namespace"]
+    for ref in sinks:
+        assert (ref["name"], ref.get("namespace")) == (release, namespace), (
+            f"access logs go to {ref.get('namespace')}/{ref['name']}, not the collector Service "
+            f"{namespace}/{release}, so the pipeline asserted below is not the one they reach"
+        )
+
+    config = app["spec"]["source"]["helm"]["valuesObject"]["config"]
+    logs = config["service"]["pipelines"].get("logs")
+    assert logs, (
+        "the collector defines no logs pipeline, so the chart default applies and audit records "
+        "stop at its debug exporter"
+    )
+    assert "otlp" in logs["receivers"], "the logs pipeline does not receive OTLP"
+    assert "debug" not in logs["exporters"], "the logs pipeline still exports to debug"
+    loki_exporters = [
+        name for name in logs["exporters"]
+        if name.split("/")[0] == "otlphttp"
+        and config["exporters"][name].get("endpoint") == LOKI_OTLP_ENDPOINT
+    ]
+    assert loki_exporters, (
+        f"no logs exporter sends OTLP over HTTP to {LOKI_OTLP_ENDPOINT}; exporters are "
+        f"{logs['exporters']}"
+    )
+
+
 def test_mtls_gateway_validates_client_certificates():
     """The mTLS Gateway must validate client certs, and must do it the way the current API expects.
 
