@@ -36,6 +36,19 @@ spec:
                   resources:
                     requests:
                       storage: 10Gi
+        # Alertmanager's notification log and silences on a gp3 PVC as well. The chart
+        # defaults alertmanagerSpec.storage to {}, which the operator backs with an emptyDir,
+        # so every silence would vanish when the pod restarts.
+        alertmanager:
+          alertmanagerSpec:
+            storage:
+              volumeClaimTemplate:
+                spec:
+                  storageClassName: gp3
+                  accessModes: ["ReadWriteOnce"]
+                  resources:
+                    requests:
+                      storage: 2Gi
         grafana:
           enabled: true
           # The stack provisions Prometheus and Alertmanager as datasources but not Loki or

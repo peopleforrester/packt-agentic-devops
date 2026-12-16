@@ -14,15 +14,16 @@ def test_observability_apps_healthy():
 
 
 def test_prometheus_and_alertmanager_pvcs_bound():
-    obj = get_json("get", "pvc", "-n", "observability")
-    relevant = [
-        p for p in obj.get("items", [])
-        if any(k in p["metadata"]["name"] for k in ("prometheus", "alertmanager"))
-    ]
-    assert relevant, "no Prometheus/Alertmanager PVCs found"
-    for pvc in relevant:
-        phase = pvc.get("status", {}).get("phase")
-        assert phase == "Bound", f"{pvc['metadata']['name']} is {phase}, not Bound"
+    # Each needs its own Bound claim. The operator names a claim after its claim template,
+    # prometheus-<name>-db or alertmanager-<name>-db, so the prefix tells them apart; a substring
+    # match would not, because the Alertmanager claim's name also contains "prometheus".
+    claims = get_json("get", "pvc", "-n", "observability").get("items", [])
+    for kind in ("prometheus", "alertmanager"):
+        phases = {
+            p["metadata"]["name"]: p.get("status", {}).get("phase")
+            for p in claims if p["metadata"]["name"].startswith(f"{kind}-")
+        }
+        assert "Bound" in phases.values(), f"no Bound {kind} PVC in observability: {phases}"
 
 
 def test_collector_daemonset_ready_on_each_node():
