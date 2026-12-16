@@ -1,6 +1,7 @@
 # ABOUTME: vLLM CPU image with Qwen3-1.7B weights baked in, so pods load from disk and
 # ABOUTME: never hit HuggingFace at runtime (no ~14-min download x 300 clusters).
-FROM vllm/vllm-openai-cpu:v0.23.0-x86_64
+# Docker Hub's vllm/vllm-openai-cpu, mirrored to GHCR by scripts/mirror-images.sh (same digest).
+FROM ghcr.io/peopleforrester/vllm-openai-cpu:v0.23.0-x86_64
 
 ARG MODEL=Qwen/Qwen3-1.7B
 

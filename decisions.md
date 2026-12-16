@@ -37,3 +37,15 @@ Answer: no email. cert-manager's ACME `email` field is optional, and the cluster
 Decided by: hecaton's run on #78, following the fix the issue names.
 
 What it changes: `publisher-patches/cluster-run-phase-7-and-8-defects.patch` drops the field on the publisher's main. Pushing that patch stays the review session's act.
+
+## Podman builds pull their bases from GHCR (issue #80)
+
+Date: 2026-12-16
+
+Question: the fleet ruling of 2026-12-05 makes rootless Podman the one container tool and GHCR the only registry. The web-terminal, vLLM and router images build FROM Docker Hub bases (`debian:bookworm-slim`, `vllm/vllm-openai-cpu`, `caddy:2-alpine`). Where do those bases come from?
+
+Answer: from GHCR mirrors that `scripts/mirror-images.sh` copies in with `crane copy`, which keeps the digest. The vLLM base was already mirrored at `ghcr.io/peopleforrester/vllm-openai-cpu:v0.23.0-x86_64` with the pinned digest, so `components.yaml` and `versions.lock.md` now name that reference. Debian and Caddy go in as tags of the public `packt-agentic-devops` package rather than packages of their own, because GHCR creates a package private and the workflow's `GITHUB_TOKEN` and Railway's builder could not pull it without a visibility change. The router's `caddy:2-alpine` stops tracking Caddy 2 releases and stays at the mirrored build until the mirror runs again.
+
+Decided by: hecaton's run on #80, under the issue's GHCR-only criterion.
+
+What it changes: `build-web-terminal.yml` and `images/vllm-qwen3/build-and-push.sh` build and push with Podman after checking it runs rootless. The mirror must run once before the next web-terminal build or `railway up`, or the build fails at `FROM`. `tests/test_podman_only.py` holds the rules.

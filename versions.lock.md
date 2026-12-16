@@ -70,7 +70,7 @@ pinned by digest as well, with the date the digests were read from the registry.
 
 | Component | Image | Digest | Built from | Base digest | Digests read |
 |---|---|---|---|---|---|
-| vLLM | `ghcr.io/peopleforrester/vllm-qwen3:v0.23.0-qwen3-1.7b` | `sha256:eaf45d273e1c4a41ba3fc437f2d5f92bd6edac327d06b7210c170e9c88f19fce` | `vllm/vllm-openai-cpu:v0.23.0-x86_64` | `sha256:6240a6bba604e607300e47490e3477211f968bdf125211bb877d19a70b8fe844` | 2026-12-16 |
+| vLLM | `ghcr.io/peopleforrester/vllm-qwen3:v0.23.0-qwen3-1.7b` | `sha256:eaf45d273e1c4a41ba3fc437f2d5f92bd6edac327d06b7210c170e9c88f19fce` | `ghcr.io/peopleforrester/vllm-openai-cpu:v0.23.0-x86_64` | `sha256:6240a6bba604e607300e47490e3477211f968bdf125211bb877d19a70b8fe844` | 2026-12-16 |
 
 ## CPU model
 

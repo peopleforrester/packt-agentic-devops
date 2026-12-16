@@ -1,5 +1,5 @@
 # ABOUTME: Build and push the student web-terminal image (ttyd + kubectl + aws + Claude Code) to GHCR
-# ABOUTME: on GitHub's runners. Triggered on changes to images/web-terminal/** or manually.
+# ABOUTME: with rootless Podman on GitHub's runners. Triggered on changes to images/web-terminal/** or manually.
 name: build-web-terminal
 
 on:
@@ -14,23 +14,31 @@ permissions:
   contents: read
   packages: write
 
+env:
+  IMAGE: ghcr.io/peopleforrester/packt-agentic-devops:web-terminal
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      # Ubuntu runners ship Podman, and the job runs as the unprivileged `runner` user, so Podman is
+      # rootless. Fail rather than build if that ever stops being true: no sudo, no rootful socket.
+      - name: Confirm Podman runs rootless
+        run: |
+          podman --version
+          rootless="$(podman info --format '{{.Host.Security.Rootless}}')"
+          [ "$rootless" = "true" ] || { echo "Podman is not rootless (Rootless=$rootless)" >&2; exit 1; }
       # The package is created by this workflow and auto-links to the repo, so the built-in
       # GITHUB_TOKEN (with packages: write above) can push it. No PAT secret required.
       - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push
-        uses: docker/build-push-action@v6
-        with:
-          context: images/web-terminal
-          push: true
-          tags: ghcr.io/peopleforrester/packt-agentic-devops:web-terminal
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | podman login ghcr.io --username "$GHCR_USER" --password-stdin
+      # The Containerfile's base is a GHCR mirror (scripts/mirror-images.sh), so the build pulls
+      # from ghcr.io only.
+      - name: Build
+        run: podman build --tag "$IMAGE" images/web-terminal
+      - name: Push
+        run: podman push "$IMAGE"

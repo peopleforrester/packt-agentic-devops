@@ -46,6 +46,7 @@ This repo is the source of the Packt workshop "Agentic DevOps with Claude", deli
 - `solution/platform/3-self-service/` holds Backstage templates and the ApplicationSet.
 - `charts-vendor/` holds vendored Helm charts, so nothing waits on the network mid-build. Every tarball is asserted to match its pin.
 - `scripts/` holds chart vendoring, image mirroring, reset, preflight, smoke test, and the probes the phase tests use.
+- Container builds use rootless Podman and pull bases from GHCR only. `docs/gotchas-podman.md` says why and how.
 - `prompts/prompt-library.md` holds the prompts that drive each phase.
 - `spec/` holds the build spec and one file per phase.
 

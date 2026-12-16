@@ -13,8 +13,11 @@ DRY_RUN=0
 
 # The images that raw manifests reference by a ghcr.io/<org>/<name> tag. Each line is
 # "<upstream source>  <ghcr repo:tag under the org>". Keep this in sync with the image:
-# lines in platform/2-ai-plane/{vllm,llm-guard,mcp-server} and the seed Jobs. Chart images
-# are NOT here: charts pull their own images from upstream, and re-hosting those needs a
+# lines in platform/2-ai-plane/{vllm,llm-guard,mcp-server} and the seed Jobs. The last two are
+# the bases images/web-terminal and the fleet router build FROM, so those builds pull from
+# ghcr.io only. They are tags in the public packt-agentic-devops package, which the web-terminal
+# workflow's GITHUB_TOKEN can already read, rather than packages of their own, which GHCR
+# creates private. Chart images are NOT here: charts pull their own images from upstream, and re-hosting those needs a
 # node-level pull-through cache or per-chart image overrides (build-spec 6.4), not this.
 readonly SOURCES=(
     "docker.io/vllm/vllm-openai-cpu:v0.23.0-x86_64  vllm-openai-cpu:v0.23.0-x86_64"
@@ -22,6 +25,8 @@ readonly SOURCES=(
     "docker.io/openbao/openbao:2.5.5                openbao:2.5.5"
     "docker.io/curlimages/curl:8.11.0               curl:8.11.0"
     "docker.io/mcp/everything:latest                mcp-server-everything:latest"
+    "docker.io/library/debian:bookworm-slim         packt-agentic-devops:debian-bookworm-slim"
+    "docker.io/library/caddy:2-alpine               packt-agentic-devops:caddy-2-alpine"
 )
 
 log() { printf '%s\n' "$*" >&2; }
