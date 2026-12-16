@@ -13,3 +13,15 @@ Answer: remove the `E2E command:` line from AGENTS.md, so the heavy gate does no
 Decided by: hecaton's research under Michael's standing rules, not by Michael.
 
 What it changes: AGENTS.md declares only `Test command: bash scripts/run-tests.sh`, and main is gated on that command and CI. `scripts/run-e2e-tests.sh` stays as the manual runner for the phase gates against a cluster someone has built, and it still exits 1 when `KUBECONFIG_FILE` or `EXPECTED_CONTEXT` is unset. No platform cluster is kept running for a gate, because that would be ongoing AWS spend.
+
+## The identity files for the talk-repo standard (issue #44)
+
+Date: 2026-12-16
+
+Question: the fleet standard for a talk repo, requested by talks-knowledge, asks for a README that states the talk, an AGENTS.md with a "Where things live" section, a `CLAUDE.md` symlink, `PROJECT_STATE.md` and an append-only `decisions.md`. Which of these does this repo carry?
+
+Answer: README.md gains a "Talk record" section (talk, speaker, delivery date, status, the repos it is built from, and where the register and event state live). AGENTS.md gains "Where things live", naming talks-knowledge for the register and abstracts and conference-knowledge for event state. `CLAUDE.md` was already a symlink to AGENTS.md and this file already existed. `PROJECT_STATE.md` stays out of Git: `.gitignore` has excluded it since `69994f2` (2026-06-24) so session state does not ship in the public repo, and that reason still holds.
+
+Decided by: hecaton's run on #44 under the issue's own allowance that an item may be absent with a stated reason.
+
+What it changes: `tests/test_repo_identity.py` fails if the pointers, the symlink or this log go missing.

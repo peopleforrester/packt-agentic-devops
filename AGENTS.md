@@ -25,6 +25,17 @@ uv run --with pytest --with pyyaml --with jsonschema python -m pytest -q
 
 A GitOps-driven, AI-native Internal Developer Platform. ArgoCD reconciles everything from Git. The foundation plane is cloud-native (Backstage, the Argo stack, the observability plane, policy and secrets tooling). The AI plane adds agent infrastructure (kgateway, agentgateway, kagent, LLM Guard, OpenLLMetry, KServe with vLLM, llm-d).
 
+## Where things live
+
+This repo is the source of the Packt workshop "Agentic DevOps with Claude", delivered by Michael Rishi Forrester on 23 July 2026, and of the companion repository for the Packt book built from it. Records about the talk itself live elsewhere, so do not invent them here:
+
+- **peopleforrester/talks-knowledge** (`~/repos/talks/talks-knowledge`) is the source of truth for the talks: the register (`talks/register.md`, slug `packt-agentic-devops`), the research index, the abstracts and the talk scripts. Its `sister-repos/Packt-agentic-devops.md` is the standing note on this repo.
+- **conference-knowledge** (`~/repos/conferences/conference-knowledge`) holds event state: dates, CFPs and acceptances. This workshop is its registry entry `packt-agentic-devops-2026`.
+- **PacktPublishing/Agentic-DevOps-with-Claude-Code** is the publisher's companion repository, built from this one and checked out at `published/` as a submodule. Nothing is filed there; changes for it start here.
+- Packt work is moving to `~/repos/packt/` with its own corpus, packt-knowledge (repo-management#193). Until packt-knowledge exists, talks-knowledge stays the pointer above.
+
+`decisions.md` is this repo's append-only log of decisions taken while running its work; the platform's architecture decisions stay in `docs/reference/decisions.md`. `PROJECT_STATE.md` is kept local and gitignored on purpose, so session state never ships in the public repo.
+
 ## Repo map
 
 - `components.yaml` is the single source of truth for the component set. Every entry carries a pinned version. CI fails if any entry is unpinned.

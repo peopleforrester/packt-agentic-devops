@@ -79,6 +79,19 @@ If you are skimming this as a portfolio piece, these are the parts with real dec
   no authentication, a student reached the instructor cluster, and that is written up in
   `CLAUDE.md` and the lessons file with the analysis of why the obvious fixes do not work.
 
+## Talk record
+
+| | |
+|---|---|
+| **Talk** | Agentic DevOps with Claude, a Packt live workshop |
+| **Speaker** | Michael Rishi Forrester |
+| **Delivered** | 23 July 2026, Packt workshop |
+| **Status** | Delivered. `main` is maintained; tag `v1.0.0` is the build as delivered. |
+| **Built from** | This repo. The publisher's companion repository, `PacktPublishing/Agentic-DevOps-with-Claude-Code`, is built from it and checked out at [`published/`](published). |
+
+The talk's register entry, abstracts and research index live in `peopleforrester/talks-knowledge`.
+Event state (dates, CFPs, acceptances) lives in `conference-knowledge`.
+
 ## Repo map
 
 - [`spec/`](spec) the attendee-facing spec the agent builds from, plus the per-phase breakdown.
