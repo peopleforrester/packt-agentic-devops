@@ -16,7 +16,7 @@ platform was built and where the event ran; the publisher's is what the chapters
 different trees with different tags that happen to share a version number.
 
 The book prints the publisher's address with no branch or tag, so its readers land on its `main`.
-That is why the publisher's `main` does not re-pin, while `main` here does. A change carried from
+That is why the publisher's `main` keeps its pins and `main` here moves its pins. A change carried from
 here to the publisher's repository goes to its `main` only when it moves no version away from the
 printed one; a re-pin goes to its `next`. `publisher-patches/main-keeps-the-printed-pins.patch`
 carries that policy there until it is pushed.

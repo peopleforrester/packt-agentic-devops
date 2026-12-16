@@ -84,3 +84,27 @@ Answer: the separate branch is named `next`, the issue's own example. "The print
 Decided by: hecaton's run on #69, under Michael's decision above. The README wording is public prose in the publisher's repository and goes to Michael before it is pushed.
 
 What it changes: `publisher-patches/main-keeps-the-printed-pins.patch` carries the change until it is pushed. Work here that re-pins (#40, the monthly drift reports #38, #72 and #79, and the 1.35 floor #52 already raised here) reaches the publisher's `next`, never its `main`.
+
+## question 3889: the wording for the publisher's main as the book's ref (issue #69)
+
+Date: 2026-12-16
+
+Question: do the README, `versions.lock.md` and `docs/version-maintenance.md` texts in `publisher-patches/main-keeps-the-printed-pins.patch` go to the publisher's repository as written?
+
+Answer: approve the wording as written.
+
+Decided by: hecaton's research under Michael's standing rules, not by Michael. Its sources were packt-b41697 `decisions.md` (question 420 of 2026-10-25, and question 414), the publication rules in hecaton's `config/publication.yaml`, and the publisher's tags and `main` read on 2026-12-16.
+
+What it changes: the patch stands as written. Runs never push to the publisher's repository, so a person with push access applies it, reads the final text, pushes `main`, creates `next` from it and removes the two printed-pins test files there. The sha then goes on packt-b41697#54.
+
+## question 3892: the issue comments that point re-pin work at next (issue #69)
+
+Date: 2026-12-16
+
+Question: run 55144 asked a higher tier to post comments on #38, #40, #52, #65, #72 and #79 saying their re-pins reach the publisher's `next` and never its `main`. Why did the tier refuse them?
+
+Answer: the comments cited commit 33f9d5c, which was on no GitHub branch, because the run's branch had not merged. The #40 comment also said that issue raises the pinned set to 34, while the #40 run declined that raise under D2.
+
+Decided by: the coordinator under Michael's standing rules, not by Michael.
+
+What it changes: the comments are escalated again from a run whose branch merges. They cite this file's entry by its heading on staging and name no commit. The #40 comment says only that any re-pin from its work goes to the publisher's `next`.
