@@ -16,6 +16,12 @@ deterministic every rehearsal.
   guardrail before forwarding to the in-cluster vLLM. The route is
   `http://agentgateway-proxy.agentgateway.svc:8080/agents/platform-helper`.
 
+The link between those two does not ship. agentgateway's prompt guard posts to a
+webhook adapter, `llm-guard-adapter`, that translates its contract into LLM
+Guard's, and no manifest in this repository builds or runs that adapter. Until
+it does, a refused request is not evidence that LLM Guard scanned it. The header
+of `agentgateway-runtime/manifests/injection-policy.yaml` lists what is missing.
+
 Because the target is in-cluster vLLM through an OpenAI-compatible endpoint,
 there is no external API spend and no external credential.
 

@@ -1,9 +1,10 @@
 # ABOUTME: LLM Guard API as a plain Deployment plus Service in the kagent namespace.
-# ABOUTME: No upstream Helm chart exists; the project is dormant, so the image is pinned.
+# ABOUTME: No upstream Helm chart exists; the project is archived, so the image is pinned.
 #
 # Image is the mirrored copy under the workshop GHCR namespace (no docker.io in any
-# manifest). The mirror script re-hosts laiyer/llm-guard-api:0.3.16. Powers the
-# prompt-injection block demo (B09). agentgateway calls this as a guardrail backend.
+# manifest). The mirror script re-hosts laiyer/llm-guard-api:0.3.16. Meant to power the
+# prompt-injection block demo (B09). agentgateway does not call this Service: its prompt
+# guard posts to llm-guard-adapter, which does not ship. See injection-policy.yaml.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

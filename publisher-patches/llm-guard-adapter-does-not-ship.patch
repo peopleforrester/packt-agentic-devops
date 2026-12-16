@@ -1,0 +1,219 @@
+From a646ae47414d48009aac833295b1c528656a666e Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Wed, 16 Dec 2026 12:50:40 -0500
+Subject: [PATCH] Say the LLM Guard adapter does not ship, and drop the inert
+ OTel opt-in
+
+The prompt-guard policy's header said its webhook adapter ships in the
+llm-guard component. It does not: llm-guard-adapter exists only as the
+policy's backendRef, with no source, image, Deployment, Service or
+ReferenceGrant. The header, the runtime README, the demo README and the
+llm-guard manifest now say so, and a test holds the header to the declared
+Services in both directions.
+
+The Phase 5 spec told the builder to set OTEL_SEMCONV_STABILITY_OPT_IN.
+traceloop-sdk 0.61.0 and the packages it pulls in never read it, so the
+spec now says not to, and a test keeps it out while the pin is
+traceloop-sdk. The llm-guard manifest called the project dormant; it is
+archived.
+---
+ .../2-ai-plane/agentgateway-runtime/README.md |  2 +-
+ .../manifests/injection-policy.yaml           | 10 +++-
+ .../2-ai-plane/llm-guard/fixtures/README.md   |  6 ++
+ .../llm-guard/manifests/llm-guard.yaml        |  7 ++-
+ spec/phases/phase-5-agent-runtime.md          |  2 +-
+ tests/test_agentgateway_manifests.py          | 60 +++++++++++++++++++
+ tests/test_openllmetry_spec.py                | 28 +++++++++
+ 7 files changed, 108 insertions(+), 7 deletions(-)
+ create mode 100644 tests/test_openllmetry_spec.py
+
+diff --git a/solution/platform/2-ai-plane/agentgateway-runtime/README.md b/solution/platform/2-ai-plane/agentgateway-runtime/README.md
+index 1d8a807..1cecfc6 100644
+--- a/solution/platform/2-ai-plane/agentgateway-runtime/README.md
++++ b/solution/platform/2-ai-plane/agentgateway-runtime/README.md
+@@ -14,7 +14,7 @@ Gateway.
+ |---|---|
+ | `gateway.yaml` | The Gateway, and the namespace label that lets `kagent` routes attach to it |
+ | `vllm-backend.yaml` | `AgentgatewayBackend` for the in-cluster vLLM, plus the route that reaches it |
+-| `injection-policy.yaml` | Prompt-guard policy sending requests and responses through LLM Guard |
++| `injection-policy.yaml` | Prompt-guard policy meant to send requests and responses through LLM Guard. Its webhook adapter, `llm-guard-adapter`, does not ship yet; the file's header says what is missing |
+ 
+ ## Two things that are easy to get wrong
+ 
+diff --git a/solution/platform/2-ai-plane/agentgateway-runtime/manifests/injection-policy.yaml b/solution/platform/2-ai-plane/agentgateway-runtime/manifests/injection-policy.yaml
+index ecef288..29e6c14 100644
+--- a/solution/platform/2-ai-plane/agentgateway-runtime/manifests/injection-policy.yaml
++++ b/solution/platform/2-ai-plane/agentgateway-runtime/manifests/injection-policy.yaml
+@@ -7,8 +7,14 @@
+ #
+ # The webhook contract is agentgateway's, not LLM Guard's. agentgateway POSTs to the webhook
+ # before the model call and again on the response, and expects a verdict. LLM Guard does not speak
+-# that contract, so a small adapter translates; it ships in the llm-guard component beside the
+-# scanner it wraps.
++# that contract, so a small adapter has to translate.
++#
++# That adapter, llm-guard-adapter, does not ship. It exists only as the backendRef below: there is
++# no source, image, Deployment or Service for it in this repository, and no ReferenceGrant in the
++# kagent namespace admitting this policy's cross-namespace reference to it. The llm-guard component
++# runs the scanner alone, on port 80, under the name llm-guard. Until the adapter ships, nothing
++# here shows that prompts on this path are scanned. What agentgateway does with a webhook it cannot
++# resolve has not been checked on a cluster.
+ #
+ # failureMode FailClosed is deliberate. If the scanner is unreachable, prompts are refused rather
+ # than passed unscanned: a guardrail that fails open is one an attacker only has to knock over.
+diff --git a/solution/platform/2-ai-plane/llm-guard/fixtures/README.md b/solution/platform/2-ai-plane/llm-guard/fixtures/README.md
+index 7215d51..c55e104 100644
+--- a/solution/platform/2-ai-plane/llm-guard/fixtures/README.md
++++ b/solution/platform/2-ai-plane/llm-guard/fixtures/README.md
+@@ -16,6 +16,12 @@ deterministic every run.
+   guardrail before forwarding to the in-cluster vLLM. The route is
+   `http://agentgateway-proxy.agentgateway.svc:8080/agents/platform-helper`.
+ 
++The link between those two does not ship. agentgateway's prompt guard posts to a
++webhook adapter, `llm-guard-adapter`, that translates its contract into LLM
++Guard's, and no manifest in this repository builds or runs that adapter. Until
++it does, a refused request is not evidence that LLM Guard scanned it. The header
++of `agentgateway-runtime/manifests/injection-policy.yaml` lists what is missing.
++
+ Because the target is in-cluster vLLM through an OpenAI-compatible endpoint,
+ there is no external API spend and no external credential.
+ 
+diff --git a/solution/platform/2-ai-plane/llm-guard/manifests/llm-guard.yaml b/solution/platform/2-ai-plane/llm-guard/manifests/llm-guard.yaml
+index 0f57af8..75847d1 100644
+--- a/solution/platform/2-ai-plane/llm-guard/manifests/llm-guard.yaml
++++ b/solution/platform/2-ai-plane/llm-guard/manifests/llm-guard.yaml
+@@ -1,9 +1,10 @@
+ # ABOUTME: LLM Guard API as a plain Deployment plus Service in the kagent namespace.
+-# ABOUTME: No upstream Helm chart exists; the project is dormant, so the image is pinned.
++# ABOUTME: No upstream Helm chart exists; the project is archived, so the image is pinned.
+ #
+ # Image is the mirrored copy under the workshop GHCR namespace (no docker.io in any
+-# manifest). The mirror script re-hosts laiyer/llm-guard-api:0.3.16. Powers the
+-# prompt-injection block demo. agentgateway calls this as a guardrail backend.
++# manifest). The mirror script re-hosts laiyer/llm-guard-api:0.3.16. Meant to power the
++# prompt-injection block demo. agentgateway does not call this Service: its prompt
++# guard posts to llm-guard-adapter, which does not ship. See injection-policy.yaml.
+ apiVersion: apps/v1
+ kind: Deployment
+ metadata:
+diff --git a/spec/phases/phase-5-agent-runtime.md b/spec/phases/phase-5-agent-runtime.md
+index 85faa9d..db35d46 100644
+--- a/spec/phases/phase-5-agent-runtime.md
++++ b/spec/phases/phase-5-agent-runtime.md
+@@ -22,7 +22,7 @@
+ **Key decisions:**
+ - The Agent CRD is `kagent.dev/v1alpha2`, field `systemMessage` under `spec.declarative`, runtime Google ADK. Never write v1alpha1 or `systemPrompt`. Preflight that the live CRD shows v1alpha2.
+ - LLM Guard is effectively frozen (0.3.16, no releases since mid-2025 post-acquisition); pin it, vendor the config, mirror the multi-GB image to GHCR and pre-pull. The injection block is deterministic and reset-restorable.
+-- OpenLLMetry is Apache-2.0 (not MIT); it emits GenAI conventions that are Development grade. Set `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental`.
++- OpenLLMetry is Apache-2.0 (not MIT); it emits GenAI conventions that are Development grade. Do not set `OTEL_SEMCONV_STABILITY_OPT_IN`: traceloop-sdk 0.61.0 never reads it, nor do the openai instrumentation and semantic-conventions-ai packages it pulls in, so it changes no span.
+ - The agent calls only the in-cluster vLLM.
+ - MCP wiring: the agent references the MCP server via `spec.tools[]` `type: McpServer` with `mcpServer.kind: RemoteMCPServer` (`kagent.dev/v1alpha2`, points at the agentgateway URL, `protocol: STREAMABLE_HTTP`, path `/mcp`). Note the kmcp split: a server kmcp deploys in-cluster is `MCPServer` (`kagent.dev/v1alpha1`); a server reached by URL is `RemoteMCPServer` (`kagent.dev/v1alpha2`). The agentgateway-in-front URL mapping is the thinnest-documented area; validate it live before the demo. MCP spec revision is 2025-11-25; do not use the deprecated HTTP+SSE transport.
+ 
+diff --git a/tests/test_agentgateway_manifests.py b/tests/test_agentgateway_manifests.py
+index f7b0862..9b04a35 100644
+--- a/tests/test_agentgateway_manifests.py
++++ b/tests/test_agentgateway_manifests.py
+@@ -169,6 +169,66 @@ def test_prompt_guard_fails_closed():
+                 )
+ 
+ 
++def _declared_services():
++    """Every (namespace, name) a Service manifest under solution/platform declares."""
++    found = set()
++    pattern = os.path.join(REPO_ROOT, "solution", "platform", "**", "*.yaml")
++    for path in glob.glob(pattern, recursive=True):
++        for doc in yaml.safe_load_all(open(path)):
++            if isinstance(doc, dict) and doc.get("kind") == "Service":
++                meta = doc["metadata"]
++                found.add((meta.get("namespace"), meta["name"]))
++    return found
++
++
++def _comment_header(path):
++    """The leading comment block of a manifest, with the `#` markers stripped, as one string."""
++    lines = []
++    for line in open(path):
++        if not line.startswith("#"):
++            break
++        lines.append(line.lstrip("#").strip())
++    return " ".join(lines)
++
++
++def test_prompt_guard_header_matches_what_ships():
++    """The policy's header said its webhook adapter ships in the llm-guard component. It did not:
++    `llm-guard-adapter` existed only as the policy's backendRef, with no source, image, Deployment
++    or Service behind it. A reader of the header believed prompts were scanned.
++
++    This holds the header to the manifests in both directions. A webhook backend no manifest here
++    serves must be named in the header as one that does not ship, and once a Service for it is
++    declared, the header must stop saying so.
++    """
++    declared = _declared_services()
++    checked = 0
++    for path in sorted(glob.glob(MANIFEST_GLOB)):
++        for doc in yaml.safe_load_all(open(path)):
++            if not doc or doc["kind"] != "AgentgatewayPolicy":
++                continue
++            guard = (doc["spec"].get("backend", {}).get("ai", {}) or {}).get("promptGuard")
++            if not guard:
++                continue
++            header = _comment_header(path)
++            for side in ("request", "response"):
++                for entry in guard.get(side) or []:
++                    ref = entry["webhook"]["backendRef"]
++                    namespace = ref.get("namespace", doc["metadata"]["namespace"])
++                    checked += 1
++                    if (namespace, ref["name"]) in declared:
++                        assert "does not ship" not in header, (
++                            f"{os.path.basename(path)} says a webhook does not ship, and "
++                            f"Service {namespace}/{ref['name']} is declared"
++                        )
++                    else:
++                        assert ref["name"] in header and "does not ship" in header, (
++                            f"{os.path.basename(path)} sends {side}s to Service "
++                            f"{namespace}/{ref['name']}, which no manifest declares, and its "
++                            "header does not say so"
++                        )
++    assert checked, "no prompt-guard webhook found"
++
++
+ def test_ai_backend_points_at_the_kserve_predictor():
+     # Scoped to AI backends on purpose. An AgentgatewayBackend may instead carry `mcp`, `a2a`,
+     # `aws` or `static`, and the MCP backend legitimately points somewhere else.
+diff --git a/tests/test_openllmetry_spec.py b/tests/test_openllmetry_spec.py
+new file mode 100644
+index 0000000..5934980
+--- /dev/null
++++ b/tests/test_openllmetry_spec.py
+@@ -0,0 +1,28 @@
++# ABOUTME: Holds the Phase 5 spec's OpenLLMetry instructions to what the pinned SDK actually reads,
++# ABOUTME: so the spec does not prescribe a setting that changes nothing.
++import os
++
++import yaml
++
++from conftest import REPO_ROOT
++
++PHASE_5_SPEC = os.path.join(REPO_ROOT, "spec", "phases", "phase-5-agent-runtime.md")
++
++
++def test_phase_5_spec_does_not_prescribe_an_opt_in_the_sdk_ignores():
++    """The spec told the builder to set OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental.
++
++    The pinned OpenLLMetry is traceloop-sdk 0.61.0. Its wheel, and the wheels of the
++    opentelemetry-instrumentation-openai 0.61.0 and opentelemetry-semantic-conventions-ai 0.5.1
++    packages it pulls in, never mention the variable. Setting it changes no span, and a spec line
++    that prescribes it teaches a control that does nothing.
++    """
++    components = yaml.safe_load(open(os.path.join(REPO_ROOT, "components.yaml")))
++    openllmetry = next(c for c in components["components"] if c["name"] == "openllmetry")
++    assert openllmetry["app_version"].startswith("traceloop-sdk "), (
++        "OpenLLMetry is no longer pinned as traceloop-sdk; recheck whether the opt-in is read"
++    )
++    spec = open(PHASE_5_SPEC).read()
++    assert "Set `OTEL_SEMCONV_STABILITY_OPT_IN" not in spec, (
++        "phase 5 prescribes OTEL_SEMCONV_STABILITY_OPT_IN, which traceloop-sdk never reads"
++    )
+-- 
+2.47.3
+

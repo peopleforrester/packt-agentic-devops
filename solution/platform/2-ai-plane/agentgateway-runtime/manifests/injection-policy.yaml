@@ -7,8 +7,14 @@
 #
 # The webhook contract is agentgateway's, not LLM Guard's. agentgateway POSTs to the webhook
 # before the model call and again on the response, and expects a verdict. LLM Guard does not speak
-# that contract, so a small adapter translates; it ships in the llm-guard component beside the
-# scanner it wraps.
+# that contract, so a small adapter has to translate.
+#
+# That adapter, llm-guard-adapter, does not ship. It exists only as the backendRef below: there is
+# no source, image, Deployment or Service for it in this repository, and no ReferenceGrant in the
+# kagent namespace admitting this policy's cross-namespace reference to it. The llm-guard component
+# runs the scanner alone, on port 80, under the name llm-guard. Until the adapter ships, nothing
+# here shows that prompts on this path are scanned. What agentgateway does with a webhook it cannot
+# resolve has not been checked on a cluster.
 #
 # failureMode FailClosed is deliberate. If the scanner is unreachable, prompts are refused rather
 # than passed unscanned: a guardrail that fails open is one an attacker only has to knock over.

@@ -169,6 +169,66 @@ def test_prompt_guard_fails_closed():
                 )
 
 
+def _declared_services():
+    """Every (namespace, name) a Service manifest under solution/platform declares."""
+    found = set()
+    pattern = os.path.join(REPO_ROOT, "solution", "platform", "**", "*.yaml")
+    for path in glob.glob(pattern, recursive=True):
+        for doc in yaml.safe_load_all(open(path)):
+            if isinstance(doc, dict) and doc.get("kind") == "Service":
+                meta = doc["metadata"]
+                found.add((meta.get("namespace"), meta["name"]))
+    return found
+
+
+def _comment_header(path):
+    """The leading comment block of a manifest, with the `#` markers stripped, as one string."""
+    lines = []
+    for line in open(path):
+        if not line.startswith("#"):
+            break
+        lines.append(line.lstrip("#").strip())
+    return " ".join(lines)
+
+
+def test_prompt_guard_header_matches_what_ships():
+    """The policy's header said its webhook adapter ships in the llm-guard component. It did not:
+    `llm-guard-adapter` existed only as the policy's backendRef, with no source, image, Deployment
+    or Service behind it. A reader of the header believed prompts were scanned.
+
+    This holds the header to the manifests in both directions. A webhook backend no manifest here
+    serves must be named in the header as one that does not ship, and once a Service for it is
+    declared, the header must stop saying so.
+    """
+    declared = _declared_services()
+    checked = 0
+    for path in sorted(glob.glob(MANIFEST_GLOB)):
+        for doc in yaml.safe_load_all(open(path)):
+            if not doc or doc["kind"] != "AgentgatewayPolicy":
+                continue
+            guard = (doc["spec"].get("backend", {}).get("ai", {}) or {}).get("promptGuard")
+            if not guard:
+                continue
+            header = _comment_header(path)
+            for side in ("request", "response"):
+                for entry in guard.get(side) or []:
+                    ref = entry["webhook"]["backendRef"]
+                    namespace = ref.get("namespace", doc["metadata"]["namespace"])
+                    checked += 1
+                    if (namespace, ref["name"]) in declared:
+                        assert "does not ship" not in header, (
+                            f"{os.path.basename(path)} says a webhook does not ship, and "
+                            f"Service {namespace}/{ref['name']} is declared"
+                        )
+                    else:
+                        assert ref["name"] in header and "does not ship" in header, (
+                            f"{os.path.basename(path)} sends {side}s to Service "
+                            f"{namespace}/{ref['name']}, which no manifest declares, and its "
+                            "header does not say so"
+                        )
+    assert checked, "no prompt-guard webhook found"
+
+
 def test_ai_backend_points_at_the_kserve_predictor():
     # Scoped to AI backends on purpose. An AgentgatewayBackend may instead carry `mcp`, `a2a`,
     # `aws` or `static`, and the MCP backend legitimately points somewhere else.

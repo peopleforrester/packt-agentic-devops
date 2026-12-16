@@ -14,7 +14,7 @@ Gateway.
 |---|---|
 | `gateway.yaml` | The Gateway, and the namespace label that lets `kagent` routes attach to it |
 | `vllm-backend.yaml` | `AgentgatewayBackend` for the in-cluster vLLM, plus the route that reaches it |
-| `injection-policy.yaml` | Prompt-guard policy sending requests and responses through LLM Guard |
+| `injection-policy.yaml` | Prompt-guard policy meant to send requests and responses through LLM Guard. Its webhook adapter, `llm-guard-adapter`, does not ship yet; the file's header says what is missing |
 
 ## Two things that are easy to get wrong
 
