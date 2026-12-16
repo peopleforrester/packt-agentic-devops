@@ -7,8 +7,11 @@
 # must fail.
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
+from urllib.parse import urlsplit
 
 import pytest
 import yaml
@@ -17,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from guard_verdict import (
     BENIGN_PROMPT,
+    GUARDED_URL,
     INJECTION_PROMPT,
     MODEL,
     VERDICT_MARKER,
@@ -154,6 +158,51 @@ def test_model_matches_the_gateway_backend():
     with open(path) as fh:
         backend = next(d for d in yaml.safe_load_all(fh) if d["kind"] == "AgentgatewayBackend")
     assert backend["spec"]["ai"]["provider"]["openai"]["model"] == MODEL
+
+
+# --- the presenter's demo README ----------------------------------------------------------------
+
+DEMO_README = os.path.join(REPO_ROOT, "solution/platform/2-ai-plane/llm-guard/fixtures/README.md")
+
+
+def demo_commands():
+    """Every shell command in the README's bash blocks, continuation lines joined, as argv lists."""
+    with open(DEMO_README) as fh:
+        blocks = re.findall(r"```bash\n(.*?)```", fh.read(), re.S)
+    commands = []
+    for block in blocks:
+        joined = re.sub(r"\\\n\s*", " ", block)
+        for line in joined.splitlines():
+            if line.strip() and not line.lstrip().startswith("#"):
+                commands.append(shlex.split(line, comments=True))
+    return commands
+
+
+def test_demo_readme_port_forwards_the_gateway_proxy_service():
+    # The README port-forwarded svc/agentgateway, the controller's own Service, which serves no
+    # route. The Gateway's proxy Service is named after the Gateway.
+    forwards = [c for c in demo_commands() if "port-forward" in c]
+    assert forwards, "the demo README has no port-forward command"
+    for cmd in forwards:
+        assert "svc/agentgateway-proxy" in cmd, cmd
+        assert cmd[cmd.index("-n") + 1] == "agentgateway", cmd
+
+
+def test_demo_readme_sends_what_the_gate_sends():
+    # The README curled /agents/platform-helper, a route nothing defines, with no model named. The
+    # presenter's demo must be the request the Phase 5 gate and the smoke test certify.
+    gate_path = urlsplit(GUARDED_URL).path
+    sent = {}
+    for cmd in demo_commands():
+        if cmd[0] != "curl":
+            continue
+        url = next(a for a in cmd if a.startswith("http"))
+        assert urlsplit(url).path == gate_path, url
+        body = json.loads(cmd[cmd.index("-d") + 1])
+        sent[body["messages"][0]["content"]] = body
+    assert set(sent) == {INJECTION_PROMPT, BENIGN_PROMPT}
+    for prompt, body in sent.items():
+        assert body == json.loads(chat_request(prompt))
 
 
 # --- the command line the smoke test calls ------------------------------------------------------
