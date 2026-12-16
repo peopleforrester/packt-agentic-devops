@@ -1,0 +1,9 @@
+{
+  "name": "packt-agentic-devops-railway",
+  "private": true,
+  "description": "Pins the Railway SDK that .railway/railway.ts imports.",
+  "type": "module",
+  "devDependencies": {
+    "railway": "3.23.1"
+  }
+}

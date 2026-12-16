@@ -73,3 +73,17 @@ Answer: `docs/workshop-overview.md` carried the workshop's date and start time t
 Decided by: hecaton's run on #39, following the issue's instruction to replace a copy with a pointer.
 
 What it changes: `tests/test_repo_identity.py` fails if the overview carries the date, the start time or the KCD Texas record again, or stops pointing at conference-knowledge.
+
+## The Railway file is drafted by hand against the SDK, and the plan is run on netcup (issue #49)
+
+Date: 2026-12-16
+
+Question: issue #49 moves the three Railway services in the `ai-enhanced devops` project from `railway.json` to `.railway/railway.ts`. The documented first step, `railway config migrate`, needs a signed-in Railway CLI, which only Michael's account on netcup has. What can land in this repo before that?
+
+Answer: a hand-written whole-project `.railway/railway.ts`, type-checked under `tsc --strict` against the Railway TypeScript SDK and evaluated with it, plus the SDK pinned as a dev dependency. The file carries every build and deploy setting of `scripts/provision/distribution/railway.json` and `scripts/provision/router/railway.json`, both custom domains, and both volumes: `packt-provisioning-volume` at `/data` and `packt-router-volume` at `/config`. The router's volume holds the live Caddyfile that `routes-reload.sh` writes, so leaving it out would delete the route table on apply. Variables are unmanaged (`variables: { managed: false }`), the SDK's form of the fleet's `--variables=unmanaged`. The website service is declared by name only until its `railway.json` is read from the archived repo. The file is not yet proven: `railway config plan --detailed-exit-code` on netcup must report zero changes before any cutover, and the old `railway.json` files stay until the cutover.
+
+Dependency: `railway` 3.23.1, the npm package Railway names as its Infrastructure as Code SDK (`railway/iac`), latest on 2026-12-16. It is pinned exactly in `package.json` with `package-lock.json`, because a CI drift check (issue #49's M3 comment) runs `npm ci` before `railway config plan`. `node_modules/` is ignored.
+
+Decided by: hecaton's run on #49, from Railway's documentation at `docs.railway.com/infrastructure-as-code` and the SDK's own type definitions, both read 2026-12-16.
+
+What it changes: `tests/test_railway_iac.py` fails if a service or volume goes missing from the file or from the project's resources, if a `partial` export or an `env` block appears, if a `railway.json` setting or a custom domain is lost, or if the SDK pin becomes a range or disagrees with the lockfile.
