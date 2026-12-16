@@ -23,6 +23,7 @@ event lifecycle in order.
 | `fleet/cleanup-log-groups.sh` | Deletes orphaned EKS log groups after teardown. |
 | `router/` | Caddy service mapping `studentN.packt.ai-enhanced-devops.com` to that cluster's NLB. |
 | `distribution/` | The Flask app that hands a cluster's credentials to each student by email. |
+| `railway-iac-migration.md` | The plan for moving all three Railway services to one `.railway/railway.ts` (#49, #66). |
 | `dev-cluster/` | A throwaway single cluster for validating the platform. NOT part of the fleet. |
 | `../preflight.sh` / `../smoke-test.sh` | Event-day readiness check / post-build validation. |
 | `../reset/reset-to-checkpoint.sh` | Roll a cluster back to a module checkpoint. |

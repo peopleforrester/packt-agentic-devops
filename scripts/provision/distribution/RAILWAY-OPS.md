@@ -12,7 +12,7 @@ service wrong or trusting a CLI exit code cost a live-workshop hour on 2026-07-2
 |---|---|---|---|
 | **packt-provisioning** | `https://packt.ai-enhanced-devops.com/` | LIVE claim/provisioning app (email to cluster). Owns the persistent volume `packt-provisioning-volume`, `DATABASE_PATH=/data/pool.db`. | `railway up --service packt-provisioning --no-gitignore` |
 | **packt-router** | `*.packt.ai-enhanced-devops.com` (`studentN`, instructor clusters) | Caddy router, hostname to NLB table | routine route change: `fleet/routes-reload.sh` (live reload, no redeploy). Image change: `fleet/router-image-deploy.sh` (`railway up`) |
-| **ai-enhanced-devops-website** | nothing live | STALE/failed sibling. Do NOT deploy the claim app here. | do not use |
+| **ai-enhanced-devops-website** | nothing live | STALE/failed sibling, owned by this repo since railway-management#20 question 329 and kept on its keep list. Do NOT deploy the claim app here. | do not use |
 
 The tell that you are on the wrong service: `railway ssh -s <svc> -- echo ok`
 returns the Railway meta-gateway JSON (account + actions) instead of `ok`.

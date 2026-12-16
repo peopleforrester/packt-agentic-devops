@@ -25,3 +25,15 @@ Answer: README.md gains a "Talk record" section (talk, speaker, delivery date, s
 Decided by: hecaton's run on #44 under the issue's own allowance that an item may be absent with a stated reason.
 
 What it changes: `tests/test_repo_identity.py` fails if the pointers, the symlink or this log go missing.
+
+## One whole-project Railway file, including the website service (issue #66)
+
+Date: 2026-12-16
+
+Question: question 329 on `peopleforrester/railway-management#20` moved the Railway service `ai-enhanced-devops-website` to this repo, so it now owns all three services in the `ai-enhanced devops` project. Does the Infrastructure as Code file from #49 cover the whole project or only this repo's share?
+
+Answer: one whole-project `.railway/railway.ts` with no `partial` export, declaring `packt-provisioning`, `packt-router` and `ai-enhanced-devops-website`. Nothing is applied until `railway config plan` reports zero changes. The plan is `scripts/provision/railway-iac-migration.md`.
+
+Decided by: the coordinator's ownership decision quoted in #66, which says the file can cover the whole project, and Railway's rule that a single file and partials do not mix in one environment.
+
+What it changes: a whole-project file deletes any resource it leaves out on apply, so the kept website service, the provisioning volume and both domains are declared in it. Railway's documentation, read 2026-12-16, puts the Config as Code cutoff at 2027-01-01, not the 2026-12-01 the issues give.
