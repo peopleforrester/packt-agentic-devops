@@ -45,9 +45,11 @@ spec:
   ca:
     secretName: agentgateway-ca-tls
 ---
-# The server certificate the https listener terminates with. The dnsNames are the in-cluster
-# Service names the deployer creates for the Gateway `agentgateway-mtls`: a certificate for any
-# other name fails verification at the client rather than at apply time.
+# The server certificate the https listener terminates with. The first two dnsNames are the
+# in-cluster Service names the deployer creates for the Gateway `agentgateway-mtls`.
+# `agentgateway.example` is the name the book's curl commands resolve to the load balancer address
+# with --resolve: a certificate for any other name fails verification at the client rather than at
+# apply time.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -60,6 +62,33 @@ spec:
   dnsNames:
     - agentgateway-mtls.agentgateway.svc.cluster.local
     - agentgateway-mtls.agentgateway.svc
+    - agentgateway.example
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: agentgateway-ca
+    kind: Issuer
+    group: cert-manager.io
+---
+# A client certificate signed by the same CA the Gateway validates against, so the positive control
+# has something to present. Without it the only test of the mTLS listener is the refusal, and a
+# listener that refuses everyone passes that test too. Read it with
+# `kubectl -n agentgateway get secret agentgateway-client-tls`: tls.crt and tls.key are the client
+# pair, ca.crt is the CA to pass as --cacert.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: agentgateway-client-tls
+  namespace: agentgateway
+  labels:
+    app.kubernetes.io/part-of: agentic-platform
+spec:
+  secretName: agentgateway-client-tls
+  commonName: agentgateway-client
+  usages:
+    - digital signature
+    - client auth
   privateKey:
     algorithm: ECDSA
     size: 256

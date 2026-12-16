@@ -16,9 +16,9 @@
 # AllowValidOnly is the whole point: a client without a certificate signed by the configured CA
 # cannot complete the handshake. AllowInsecureFallback would accept them and defeat the control.
 #
-# Prerequisites, created outside this manifest: the Secret agentgateway-server-tls (the Gateway's own
-# certificate, from cert-manager) and the ConfigMap agentgateway-client-ca (the CA that signs client
-# certificates). This Gateway will not program until both exist.
+# Prerequisites, issued by cert-manager from mtls-certs.yaml: the Secret agentgateway-server-tls (the
+# Gateway's own certificate) and the Secret agentgateway-ca-tls (the CA that signs client
+# certificates, including agentgateway-client-tls). This Gateway will not program until both exist.
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:

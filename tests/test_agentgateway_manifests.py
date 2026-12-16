@@ -864,6 +864,112 @@ def test_gateway_tls_material_is_something_the_repo_creates():
     assert not missing, "\n".join(missing)
 
 
+def _mtls_gateway():
+    gateways = [d for _f, d in _manifest_docs() if d["kind"] == "Gateway" and d["spec"].get("tls")]
+    assert len(gateways) == 1, f"expected one mTLS Gateway, found {[g['metadata']['name'] for g in gateways]}"
+    return gateways[0]
+
+
+def _certificates():
+    return {
+        d["metadata"]["name"]: d
+        for _f, d in _manifest_docs()
+        if d["kind"] == "Certificate" and d.get("apiVersion", "").startswith("cert-manager.io/")
+    }
+
+
+def test_mtls_gateway_has_a_route_to_the_guarded_model():
+    """The mTLS Gateway must carry the /v1 route to the guarded vLLM backend.
+
+    Chapter 6 adds agentgateway-mtls as a second parentRef on vllm-qwen3 and then expects a client
+    holding a signed certificate to get a model answer. With the route attached only to the
+    plaintext Gateway, the mTLS listener has zero attached routes and the positive control cannot
+    pass, while every Application stays Synced and Healthy.
+    """
+    gateway = _mtls_gateway()
+    gw_name = gateway["metadata"]["name"]
+    gw_ns = gateway["metadata"]["namespace"]
+    guarded = {
+        p["spec"]["targetRefs"][0]["name"]
+        for _f, p in _manifest_docs()
+        if p["kind"] == "AgentgatewayPolicy"
+        and "promptGuard" in (p["spec"].get("backend", {}).get("ai", {}) or {})
+    }
+    assert guarded, "no backend carries a prompt guard"
+
+    reached = set()
+    for _f, route in _manifest_docs():
+        if route["kind"] != "HTTPRoute":
+            continue
+        route_ns = route["metadata"].get("namespace")
+        parents = {
+            (p.get("name"), p.get("namespace") or route_ns)
+            for p in route["spec"].get("parentRefs", []) or []
+            if p.get("kind", "Gateway") == "Gateway"
+        }
+        if (gw_name, gw_ns) not in parents:
+            continue
+        for rule in route["spec"].get("rules", []):
+            paths = [m.get("path", {}).get("value") for m in rule.get("matches", [])]
+            if "/v1" in paths:
+                reached.update(b["name"] for b in rule.get("backendRefs", []))
+
+    assert guarded & reached, (
+        f"no HTTPRoute attaches a /v1 rule to a guarded backend {sorted(guarded)} on Gateway "
+        f"{gw_name}, so a client with a valid certificate has nothing to reach"
+    )
+
+
+def test_mtls_server_certificate_covers_the_name_the_book_resolves():
+    """The server certificate must name agentgateway.example, the host the Chapter 6 curls use."""
+    gateway = _mtls_gateway()
+    secrets = {
+        ref["name"]
+        for listener in gateway["spec"]["listeners"]
+        for ref in (listener.get("tls", {}) or {}).get("certificateRefs", []) or []
+    }
+    certs = [c for c in _certificates().values() if c["spec"].get("secretName") in secrets]
+    assert certs, f"no Certificate produces the listener Secret(s) {sorted(secrets)}"
+    for cert in certs:
+        names = cert["spec"].get("dnsNames", [])
+        assert "agentgateway.example" in names, (
+            f"Certificate {cert['metadata']['name']} names {names}; a curl to "
+            "https://agentgateway.example fails verification before mTLS is even exercised"
+        )
+
+
+def test_a_client_certificate_is_issued_by_the_ca_the_gateway_trusts():
+    """The positive control needs a client certificate the Gateway will accept.
+
+    Without one, the only exercise of the mTLS listener is the refusal, and a listener that refuses
+    every client passes that too. The client Certificate must be issued by the Issuer backed by the
+    CA Secret the Gateway validates against, and must carry the client auth usage.
+    """
+    gateway = _mtls_gateway()
+    ca_secrets = {
+        ref["name"]
+        for ref in gateway["spec"]["tls"]["frontend"]["default"]["validation"]["caCertificateRefs"]
+    }
+    ca_issuers = {
+        d["metadata"]["name"]
+        for _f, d in _manifest_docs()
+        if d["kind"] == "Issuer" and (d["spec"].get("ca") or {}).get("secretName") in ca_secrets
+    }
+    assert ca_issuers, f"no Issuer signs with the trusted CA Secret(s) {sorted(ca_secrets)}"
+
+    clients = [
+        c
+        for c in _certificates().values()
+        if "client auth" in (c["spec"].get("usages") or [])
+        and c["spec"]["issuerRef"]["name"] in ca_issuers
+        and c["spec"]["issuerRef"].get("kind") == "Issuer"
+    ]
+    assert clients, (
+        f"no Certificate with usage 'client auth' is issued by {sorted(ca_issuers)}, so nothing "
+        "can complete the handshake on the mTLS Gateway"
+    )
+
+
 def _undeclared_fields(instance, schema, path=""):
     """Yield paths present in `instance` that the CRD's structural schema does not declare.
 

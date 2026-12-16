@@ -66,6 +66,23 @@ Three more exist that the book does not cite: `violating-endpoint.yaml`, `violat
 Shared plumbing lives in `scripts/_cluster.py`; the pure logic is covered by `scripts/test_probes.py`,
 which needs no cluster.
 
+## mTLS material (Chapter 6)
+
+All of it lives in `solution/platform/2-ai-plane/agentgateway-runtime/manifests/` and is issued in
+the cluster by cert-manager, so nothing here is a credential in Git.
+
+| Book says | Repo |
+|---|---|
+| `agentgateway-mtls` as a second parentRef on the `vllm-qwen3` route | Present in `vllm-backend.yaml` |
+| Server certificate for `agentgateway.example` | Secret `agentgateway-server-tls`, from `mtls-certs.yaml`; its dnsNames carry `agentgateway.example` and the in-cluster Service names |
+| ConfigMap `agentgateway-client-ca` | **Secret `agentgateway-ca-tls`.** The CA cert-manager mints, referenced directly from `spec.tls.frontend`. `agentgateway-client-ca` is the CA's commonName |
+| A client certificate and key | Secret `agentgateway-client-tls`: `tls.crt` and `tls.key` are the client pair, `ca.crt` is the CA for `--cacert` |
+
+The CA stays a Secret rather than a ConfigMap on purpose. cert-manager writes its CA to a Secret,
+and agentgateway reads a Secret in `caCertificateRefs`, verified with a negative control on
+v1.5.0. A ConfigMap would need trust-manager or a copy Job to fill it, which is one more thing to
+drift. `mtls-gateway.yaml` records the verification; the book should name the Secret.
+
 ## Why not rename the repo files instead
 
 Renaming would break the alignment with `spec/phases/`, which is what a reader follows, and would
