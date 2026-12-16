@@ -1,0 +1,130 @@
+From 8b93464789488d0eb20f8fe18a7f0d393a90b52f Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Wed, 16 Dec 2026 13:06:44 -0500
+Subject: [PATCH] Pin curl to 8.12.1, the tag the book's kubectl run commands
+ use
+
+Six printed commands run curlimages/curl:8.12.1 (pages 135, 157, 174, 193
+and twice on 197). The repository pinned and mirrored 8.11.0, so on a
+cluster that pulls only from the mirror the printed tag was not there.
+
+The phase test helper, the smoke test, the mirror list and the Gitea seed
+job now use 8.12.1. The seed job pulls ghcr.io/peopleforrester/curl:8.12.1,
+so scripts/mirror-images.sh has to have copied that tag before a cluster
+built from this commit seeds Gitea.
+
+The image's user moved with the tag: curl_user is uid 101 and curl_group
+gid 102 in 8.12.1, against 100 and 101 in 8.11.0, read from each image's
+/etc/passwd and /etc/group. The seed job's runAsUser and runAsGroup follow.
+A test fails if any curl image in the tree is another tag, the mirror list
+drops 8.12.1, or the seed job's uid and gid are not the 8.12.1 pair.
+---
+ scripts/mirror-images.sh                      |  2 +-
+ scripts/smoke-test.sh                         |  2 +-
+ .../gitea-config/manifests/seed-job.yaml      | 10 ++++----
+ tests/conftest.py                             |  2 +-
+ tests/test_matches_print.py                   | 24 +++++++++++++++++++
+ 5 files changed, 33 insertions(+), 7 deletions(-)
+
+diff --git a/scripts/mirror-images.sh b/scripts/mirror-images.sh
+index 25c90c5..5895235 100755
+--- a/scripts/mirror-images.sh
++++ b/scripts/mirror-images.sh
+@@ -34,7 +34,7 @@ readonly SOURCES=(
+     "docker.io/vllm/vllm-openai-cpu:v0.23.0-x86_64  vllm-openai-cpu:v0.23.0-x86_64"
+     "docker.io/laiyer/llm-guard-api:0.3.16          llm-guard-api:0.3.16"
+     "docker.io/openbao/openbao:2.5.5                openbao:2.5.5"
+-    "docker.io/curlimages/curl:8.11.0               curl:8.11.0"
++    "docker.io/curlimages/curl:8.12.1               curl:8.12.1"
+     "docker.io/mcp/everything:latest                mcp-server-everything:latest"
+ )
+ 
+diff --git a/scripts/smoke-test.sh b/scripts/smoke-test.sh
+index deacb3b..c4e845c 100755
+--- a/scripts/smoke-test.sh
++++ b/scripts/smoke-test.sh
+@@ -33,7 +33,7 @@ guard_context() {
+ # Run a one-shot curl inside the cluster and echo "<http_code>\n<body>".
+ incluster_curl() {
+     local url="$1"; shift
+-    kc run smoke-curl-"$RANDOM" --rm -i --restart=Never --image=curlimages/curl:8.11.0 \
++    kc run smoke-curl-"$RANDOM" --rm -i --restart=Never --image=curlimages/curl:8.12.1 \
+         --command -- curl -sS -m 20 -o - -w '\n%{http_code}\n' "$@" "${url}" 2>/dev/null
+ }
+ 
+diff --git a/solution/platform/1-foundation/gitea-config/manifests/seed-job.yaml b/solution/platform/1-foundation/gitea-config/manifests/seed-job.yaml
+index 0a2f934..c7b8d78 100644
+--- a/solution/platform/1-foundation/gitea-config/manifests/seed-job.yaml
++++ b/solution/platform/1-foundation/gitea-config/manifests/seed-job.yaml
+@@ -25,14 +25,16 @@ spec:
+         runAsNonRoot: true
+         # The curl image declares its user non-numerically (curl_user), so runAsNonRoot alone
+         # leaves kubelet unable to verify non-root and the pod fails CreateContainerConfigError.
+-        # Pin the numeric uid/gid the image ships with (verified: uid 100 curl_user, gid 101).
+-        runAsUser: 100
+-        runAsGroup: 101
++        # Pin the numeric uid/gid the image ships with. They move between tags: 8.11.0 has
++        # curl_user 100 and curl_group 101, 8.12.1 has curl_user 101 and curl_group 102 (both read
++        # from the image's /etc/passwd and /etc/group). Re-read them on every curl bump.
++        runAsUser: 101
++        runAsGroup: 102
+         seccompProfile:
+           type: RuntimeDefault
+       containers:
+         - name: seed
+-          image: ghcr.io/peopleforrester/curl:8.11.0
++          image: ghcr.io/peopleforrester/curl:8.12.1
+           imagePullPolicy: IfNotPresent
+           env:
+             - name: GITEA
+diff --git a/tests/conftest.py b/tests/conftest.py
+index 0b50ec3..5d0b47b 100644
+--- a/tests/conftest.py
++++ b/tests/conftest.py
+@@ -110,7 +110,7 @@ def incluster_curl(url, *curl_args, ns="default", timeout=120):
+     # the body. It is not about curl reading stdin; curl reads none.
+     res = kubectl(
+         "run", pod, "-n", ns, "--rm", "-i", "--restart=Never",
+-        "--image=curlimages/curl:8.11.0", "--command", "--",
++        "--image=curlimages/curl:8.12.1", "--command", "--",
+         "curl", "-sS", "-m", "30", "-w", "\\n%{http_code}", *curl_args, url,
+         check=False, timeout=timeout,
+     )
+diff --git a/tests/test_matches_print.py b/tests/test_matches_print.py
+index baf22cf..c45a7e4 100644
+--- a/tests/test_matches_print.py
++++ b/tests/test_matches_print.py
+@@ -64,6 +64,30 @@ def test_no_caller_names_a_port_on_the_shared_gateway():
+     assert not offenders, "a caller names a port on agentgateway-proxy:\n" + "\n".join(offenders)
+ 
+ 
++def test_every_curl_image_is_the_printed_tag():
++    """Six printed kubectl run commands use curlimages/curl:8.12.1, so the mirror carries that tag."""
++    pattern = re.compile(r"(?:curlimages/curl|ghcr\.io/[\w-]+/curl|\bcurl):(\d+\.\d+\.\d+)")
++    wrong = [
++        f"{rel}: {match.group(0)}"
++        for rel, text in _text_files()
++        if rel != os.path.join("tests", "test_matches_print.py")
++        for match in pattern.finditer(text)
++        if match.group(1) != PRINTED_CURL_TAG
++    ]
++    assert not wrong, f"curl images other than {PRINTED_CURL_TAG}:\n" + "\n".join(wrong)
++    mirror = open(os.path.join(REPO_ROOT, "scripts", "mirror-images.sh")).read()
++    job = yaml.safe_load(open(GITEA_SEED_JOB))
++    context = job["spec"]["template"]["spec"]["securityContext"]
++    # curlimages/curl:8.12.1 ships curl_user as uid 101 and curl_group as gid 102; 8.11.0 had
++    # 100 and 101. A stale pair runs the seed job as a uid the image does not define.
++    assert (context["runAsUser"], context["runAsGroup"]) == (101, 102), (
++        f"seed job runs as {context['runAsUser']}:{context['runAsGroup']}; curl 8.12.1 is 101:102"
++    )
++    assert f"docker.io/curlimages/curl:{PRINTED_CURL_TAG}" in mirror, (
++        f"scripts/mirror-images.sh does not mirror curlimages/curl:{PRINTED_CURL_TAG}"
++    )
++
++
+ def test_alertmanager_is_on_a_gp3_claim():
+     """Chapter 4 prints a gp3 PVC for Alertmanager; chart 86.3.2 otherwise gives it an emptyDir."""
+     app = yaml.safe_load(open(KUBE_PROMETHEUS_STACK))
+-- 
+2.47.3
+

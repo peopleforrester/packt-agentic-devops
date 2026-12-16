@@ -320,3 +320,15 @@ Decided by: hecaton's research under Michael's standing rules, not by Michael.
 What it changes: `.claude/settings.json` and `tests/test_agent_permissions.py` stay as they are. The build, the check and the teardown are one reviewed script, `scripts/provision/live-check/gateway-trace-link.sh`, and a run on this repo escalates it and does not start it. Hecaton's rule check sends the script to its custodian tier, one of the tiers above elevated, because Michael's AWS sign-in is on netcup and only that tier runs commands there.
 
 The script removes the cluster whether the check passes or fails, and keeps the Terraform state until AWS lists nothing from it. `scripts/trace_link_probe.py` does the check: it clicks from the log line to the trace and back in Chromium. On 2026-12-28 it passed against the pinned Grafana, Loki, Tempo, collector and agentgateway versions run as local processes with this repo's datasource settings, and failed when the gateway's tracing or the datasource links were taken out. The link is still unseen on a cluster until the script has run.
+
+## Making the publisher's repository match the printed book (issue #65)
+
+Date: 2026-12-16
+
+Question: issue #65 lists eight places where the printed book and `PacktPublishing/Agentic-DevOps-with-Claude-Code` `main` (`1131e55`) disagree, and asks for each to be changed in the repository where it can be, or answered as an erratum where it cannot. How is each handled?
+
+Answer: four are changed, as a series of patches in `publisher-patches/` (`book-print-*.patch`), because this host cannot push to the publisher and the issue requires a cluster run before any push. Item 1 moves the shared gateway listener to port 80 and drops the port from every caller. Item 3 moves the curl pin to 8.12.1 rather than mirroring both tags, so the tree carries one curl version; the seed job's uid and gid move to 101 and 102 with it, read from the 8.12.1 image's `/etc/passwd` and `/etc/group` (8.11.0 had 100 and 101). Item 4 is the publisher half of #53. Item 8 renames the seed job's Secret to `gitea-token`. Items 5, 6 and 7 cannot be fixed in the repository: the printed steps never run a repository script, so nothing the repository ships can install Gitea before page 51's root Application, redirect page 67's `git push origin main` from GitHub to the in-cluster `cluster` remote and from `solution/` to `platform/`, or log the reader's `argocd` CLI in to a server. Those rows stay in the errata. Item 2 waits on the printed Chapter 9 test code: the helpers have to match the signatures the page prints, and the book's text is not readable from this host.
+
+Decided by: hecaton's run on #65, under the issue's own instruction to change the repository where it can and answer the rest.
+
+What it changes: this repository's own `solution/` keeps its port 8080 gateway, its curl 8.11.0 pin and `gitea-scm-token`. The workshop it records was delivered on 23 July 2026, and the issue asks only for the publisher's repository to match the book.

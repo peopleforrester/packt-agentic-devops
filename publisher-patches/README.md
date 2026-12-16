@@ -43,3 +43,12 @@ git commit                                    # moves the published/ pointer and
    - Chapter 4, pages 80, 82, 84 and 91, the Alertmanager row, once #53 has given Alertmanager its volume there. The Chapter 4 entry in the prompt library loses its Alertmanager sentences in the same edit: "Or Claude Code finds a Bound Prometheus claim and no Alertmanager claim", and the two that begin "The missing Alertmanager claim is this build" and "Its data directory is an `emptyDir`".
    - Any row #65 has fixed there.
 4. Michael reads the final README change and prompt library.
+| `book-print-gateway-port-80.patch` | publisher `main` at `1131e55` | Issue #65, item 1. The book prints the `agentgateway-proxy` listener on port 80 and calls it with no port (pages 123, 135 and 195, the Chapter 7 ModelConfig, the Chapter 9 listener excerpt). The listener moves from 8080 to 80 and every caller drops the port. The README says `main` is the ref the book matches. |
+| `book-print-alertmanager-gp3-volume.patch` | the patch above | Issue #65, item 4, and the publisher half of #53. Alertmanager gets a 2Gi gp3 claim, as Chapter 4 prints, and the phase 2 gate requires a claim per component. |
+| `book-print-gitea-token-secret.patch` | the patch above | Issue #65, item 8. Page 230 prints `secretName: gitea-token`; the seed job wrote `gitea-scm-token`. The Secret is renamed everywhere. |
+| `book-print-curl-8.12.1.patch` | the patch above | Issue #65, item 3. Six printed `kubectl run` commands use `curlimages/curl:8.12.1`. Every curl reference moves to 8.12.1, and the seed job's uid and gid move to 101 and 102, which is what that tag's `/etc/passwd` holds (8.11.0 held 100 and 101). **Copy the image to the mirror before a cluster runs this:** the seed job pulls `ghcr.io/peopleforrester/curl:8.12.1`, which did not exist on 2026-12-16. |
+
+The four `book-print-*` patches are a series: apply them in the order above. Each one passes the
+publisher's cluster-free suite on its own. The issue asks for a passing cluster run before any of
+them is pushed, and none has had one yet. `llm-guard-adapter-does-not-ship.patch` touches the same
+fixture README as the gateway patch, so after the series it applies with `git am -3`.

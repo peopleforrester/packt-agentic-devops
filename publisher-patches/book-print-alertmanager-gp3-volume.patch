@@ -1,0 +1,93 @@
+From d7f6ff6f68139c6e95731a9b7353d41ea91d380b Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Wed, 16 Dec 2026 13:06:31 -0500
+Subject: [PATCH] Give Alertmanager the gp3 volume the phase 2 spec and the
+ book describe
+
+Chapter 4 prints a gp3 PVC for Alertmanager, and the phase 2 spec lists
+Prometheus and Alertmanager on gp3 PVCs. The kube-prometheus-stack
+Application had no alertmanager block, and chart 86.3.2 defaults
+alertmanagerSpec.storage to {}, so the operator ran Alertmanager on an
+emptyDir.
+
+It now gets a 2Gi ReadWriteOnce claim on gp3. The phase 2 gate required one
+Bound claim between the two names and passed on Prometheus's alone; it now
+requires a claim per component, matched by the operator's prefix, because
+every claim also carries the release name kube-prometheus-stack.
+---
+ .../kube-prometheus-stack/application.yaml        | 13 +++++++++++++
+ tests/test_matches_print.py                       | 15 ++++++++++++++-
+ tests/test_phase_2_observability.py               |  8 ++++++++
+ 3 files changed, 35 insertions(+), 1 deletion(-)
+
+diff --git a/solution/platform/1-foundation/kube-prometheus-stack/application.yaml b/solution/platform/1-foundation/kube-prometheus-stack/application.yaml
+index 59466f5..669a243 100644
+--- a/solution/platform/1-foundation/kube-prometheus-stack/application.yaml
++++ b/solution/platform/1-foundation/kube-prometheus-stack/application.yaml
+@@ -36,6 +36,19 @@ spec:
+                   resources:
+                     requests:
+                       storage: 10Gi
++        # Alertmanager on a gp3 PVC as well. Chart 86.3.2 defaults
++        # alertmanager.alertmanagerSpec.storage to {}, and the operator then backs it with an
++        # emptyDir, so silences and notification state vanish on every restart.
++        alertmanager:
++          alertmanagerSpec:
++            storage:
++              volumeClaimTemplate:
++                spec:
++                  storageClassName: gp3
++                  accessModes: ["ReadWriteOnce"]
++                  resources:
++                    requests:
++                      storage: 2Gi
+         grafana:
+           enabled: true
+           # The stack provisions Prometheus and Alertmanager as datasources but not Loki or
+diff --git a/tests/test_matches_print.py b/tests/test_matches_print.py
+index 69c5815..95341f3 100644
+--- a/tests/test_matches_print.py
++++ b/tests/test_matches_print.py
+@@ -61,4 +61,17 @@ def test_no_caller_names_a_port_on_the_shared_gateway():
+         if rel != os.path.join("tests", "test_matches_print.py")
+         for match in pattern.finditer(text)
+     ]
+-    assert not offenders, "a caller names a port on agentgateway-proxy:\n" + "\n".join(offenders)
+\ No newline at end of file
++    assert not offenders, "a caller names a port on agentgateway-proxy:\n" + "\n".join(offenders)
++
++
++def test_alertmanager_is_on_a_gp3_claim():
++    """Chapter 4 prints a gp3 PVC for Alertmanager; chart 86.3.2 otherwise gives it an emptyDir."""
++    app = yaml.safe_load(open(KUBE_PROMETHEUS_STACK))
++    values = app["spec"]["source"]["helm"]["valuesObject"]
++    template = (
++        values.get("alertmanager", {}).get("alertmanagerSpec", {}).get("storage", {})
++        .get("volumeClaimTemplate", {}).get("spec", {})
++    )
++    assert template.get("storageClassName") == "gp3", "Alertmanager has no gp3 volumeClaimTemplate"
++    assert template.get("accessModes") == ["ReadWriteOnce"]
++    assert template.get("resources", {}).get("requests", {}).get("storage") == "2Gi"
+\ No newline at end of file
+diff --git a/tests/test_phase_2_observability.py b/tests/test_phase_2_observability.py
+index 47f5b34..6e65c47 100644
+--- a/tests/test_phase_2_observability.py
++++ b/tests/test_phase_2_observability.py
+@@ -20,6 +20,14 @@ def test_prometheus_and_alertmanager_pvcs_bound():
+         if any(k in p["metadata"]["name"] for k in ("prometheus", "alertmanager"))
+     ]
+     assert relevant, "no Prometheus/Alertmanager PVCs found"
++    # One claim per component, not one between them: the filter matched either name, so a
++    # Prometheus claim alone passed while Alertmanager ran on an emptyDir. Match the prefix the
++    # operator gives each claim (`<component>-<name>-db-...`): every claim also carries the release
++    # name kube-prometheus-stack, so a substring match on "prometheus" would accept either.
++    for component in ("prometheus", "alertmanager"):
++        assert any(p["metadata"]["name"].startswith(f"{component}-") for p in relevant), (
++            f"no {component} PVC found; the phase 2 spec puts it on gp3"
++        )
+     for pvc in relevant:
+         phase = pvc.get("status", {}).get("phase")
+         assert phase == "Bound", f"{pvc['metadata']['name']} is {phase}, not Bound"
+-- 
+2.47.3
+
