@@ -108,3 +108,22 @@ Answer: the comments cited commit 33f9d5c, which was on no GitHub branch, becaus
 Decided by: the coordinator under Michael's standing rules, not by Michael.
 
 What it changes: the comments are escalated again from a run whose branch merges. They cite this file's entry by its heading on staging and name no commit. The #40 comment says only that any re-pin from its work goes to the publisher's `next`.
+
+## The next Packt proposal with Rachita Shukla was drafted, sent and signed in talks-knowledge (issue #74)
+
+Date: 2026-12-16
+
+Question: issue #74, filed 2026-11-12, asks for the next Packt proposal to Rachita Shukla from the thread "January instead of December, and three workshop ideas", with the talk-management steps it needs. Is there anything left to draft here?
+
+Answer: no. The proposal and every step after it were done in talks-knowledge, which owns the talks, and in the repos it points at. Read from talks-knowledge `main` `b9c2f8c` on 2026-12-16:
+
+- Rachita's reply of 2026-11-04 in that thread picked AI Evals Hands-On as a two-hour January 2027 session (`workshops/2026-11-05_ai-evals-workshop-research-and-outline.md`).
+- On 2026-12-01 Michael put a Claude for Infrastructure workshop in its place (`workshops/2026-12-01_claude-for-infrastructure-research.md`).
+- The proposal is `workshops/2026-12-02_packt-infra-workshop-proposal.md`. Michael sent it in the same thread on 2026-12-02.
+- Rachita answered its six terms on 2026-12-03 and proposed Thursday 28 January 2027 at 9 am Eastern. `workshops/2026-12-04_packt-infra-workshop-terms-answer.md` reconciles her answer. Michael accepted on 2026-12-04 and agreed Packt's title on 2026-12-05.
+- `workshops/2026-12-05_packt-infra-agreement-review.md` reviews the agreement. Michael signed it on Signable on 2026-12-07.
+- The talk-management steps are done. The register row is `claude-code-infrastructure-automation` in `talks/register.md`. The conference-management registry entry is `packt-claude-code-infrastructure-2027`, status `committed`, and conference-management#239 asks it to record the signature. The workshop repo is `peopleforrester/claude-code-infrastructure-automation-talk`. The campaign is mrf-engagement-orchestrator#582. The personal calendar holds 28 January, 9 to 11 am Eastern.
+
+Decided by: hecaton's run on #74, from the records above. Nothing was sent and no talk record was copied into this repo.
+
+What it changes: nothing in this repo. The workshop is built in `claude-code-infrastructure-automation-talk`, not here.
