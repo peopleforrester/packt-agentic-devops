@@ -247,3 +247,19 @@ The section carries all 67 rows. The publisher's `main` was still at `1131e55` o
 Decided by: hecaton's run on #68.
 
 What it changes: `publisher-patches/prompt-library-and-errata.patch` carries the prompt library, the README paragraph, the Errata section and the two test exemptions in one commit. The live checks of the Chapter 4 and 5 entries wait for the cluster packt-b41697#55 builds, because the `agentic-devops` cluster was destroyed on 2026-11-27. Michael reads the final text after those checks and before the push.
+
+## Podman builds pull their bases from GHCR (issue #80)
+
+Date: 2026-12-28
+
+Question: the fleet ruling of 2026-12-05 makes rootless Podman the one container tool and GHCR the only registry. The web-terminal, vLLM and router images were built on Docker Hub bases (`debian:bookworm-slim`, `vllm/vllm-openai-cpu`, `caddy:2-alpine`). Which registry path supplies each base?
+
+Answer: a GHCR mirror of each one. `scripts/mirror-images.sh` copies them with `crane copy`, which keeps the digest.
+
+- vLLM was already mirrored at `ghcr.io/peopleforrester/vllm-openai-cpu:v0.23.0-x86_64` with the pinned digest, so `components.yaml` and `versions.lock.md` name that reference.
+- Debian and Caddy are tags of the public `packt-agentic-devops` package. GHCR creates a separate package private, and the workflow's `GITHUB_TOKEN` and Railway's builder could not pull it without a visibility change.
+- The router stays at the mirrored Caddy build until the mirror runs again.
+
+Decided by: hecaton's runs on #80, under the issue's GHCR-only criterion.
+
+What it changes: `build-web-terminal.yml` and `images/vllm-qwen3/build-and-push.sh` build and push with Podman after checking that it runs rootless. The Debian and Caddy tags did not exist on 2026-12-28. Until the mirror copies them, the web-terminal build and `railway up` fail at `FROM`. `tests/test_podman_only.py` holds the rules.

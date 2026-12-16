@@ -90,5 +90,5 @@ The mirror and the image builds push to `ghcr.io/peopleforrester`. That needs a 
 ```bash
 gh auth refresh -s write:packages,read:packages -h github.com
 ```
-`crane` and `docker` then use `gh auth token` to authenticate. Without this scope, pushes
+`crane` and `podman` then log in with `gh auth token`. Without this scope, pushes
 return 403.

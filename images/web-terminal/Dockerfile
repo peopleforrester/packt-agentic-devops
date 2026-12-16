@@ -1,6 +1,7 @@
 # ABOUTME: Browser web-terminal (ttyd) image for the Packt workshop student VTT. Glibc base (AWS CLI v2
 # ABOUTME: has no musl build), full cluster/AWS toolset, Claude Code, the workshop repo pre-cloned.
-FROM debian:bookworm-slim
+# Docker Hub's debian:bookworm-slim, mirrored to GHCR by scripts/mirror-images.sh: builds pull from ghcr.io only.
+FROM ghcr.io/peopleforrester/packt-agentic-devops:debian-bookworm-slim
 
 # Base utilities the lab leans on. glibc base so AWS CLI v2 installs cleanly (it is not built for musl).
 # The student's toolbox. Two rules here:
