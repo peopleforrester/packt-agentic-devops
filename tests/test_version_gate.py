@@ -56,3 +56,21 @@ def test_gate_is_a_floor_not_an_allowlist():
         "the version gate has been reverted to an allow-list of exact minors; it must be a floor, "
         "or it will fail every reader again on the next Kubernetes release"
     )
+
+
+def test_floor_rejects_minors_past_end_of_life():
+    # 1.34 reached end of life upstream on 2026-10-27. Raise MIN_MINOR at each EOL in
+    # docs/version-maintenance.md and add the retired minor here.
+    for minor in (34,):
+        assert parse_server_minor({"major": "1", "minor": str(minor)}) < (1, MIN_MINOR), (
+            f"1.{minor} is end of life upstream; raise MIN_MINOR past it"
+        )
+
+
+def test_readme_states_the_same_floor_as_the_gate():
+    # The README tells readers which cluster to bring; it must not drift from the gate that checks it.
+    here = os.path.dirname(os.path.abspath(__file__))
+    readme = open(os.path.join(here, "..", "README.md")).read()
+    assert f"**Kubernetes 1.{MIN_MINOR} or newer.**" in readme, (
+        f"README.md must state the Phase 0 floor as 'Kubernetes 1.{MIN_MINOR} or newer'"
+    )

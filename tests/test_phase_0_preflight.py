@@ -25,9 +25,9 @@ def test_at_least_one_node_ready():
 # their cluster is wrong when it is simply newer than this file. A floor expresses the real
 # requirement: the platform needs at least these APIs, and a later minor is fine.
 #
-# 1.34 is the floor because it is the oldest minor still supported upstream; it reaches end of life
-# on 2026-10-27, at which point raise this to 35. Supported at the time of writing: 1.34 through 1.37.
-MIN_MINOR = 34
+# 1.35 is the floor because it is the oldest minor still supported upstream; 1.34 reached end of
+# life on 2026-10-27. 1.35 reaches end of life on 2027-02-28, at which point raise this to 36.
+MIN_MINOR = 35
 
 
 def parse_server_minor(server_version):

@@ -124,7 +124,7 @@ The pins in `versions.lock.md` were frozen for a four-hour live event, which is 
 a live event and the wrong one for a repo people run for years. So the freeze belongs to the tag and
 `main` is maintained.
 
-**Kubernetes 1.34 or newer.** The Phase 0 gate asserts a floor rather than an allow-list of exact
+**Kubernetes 1.35 or newer.** The Phase 0 gate asserts a floor rather than an allow-list of exact
 minors, so a newer cluster is fine; that gate broke every reader on the day 1.37 shipped, and
 [`tests/test_version_gate.py`](tests/test_version_gate.py) now fails the build if anyone reverts it.
 
