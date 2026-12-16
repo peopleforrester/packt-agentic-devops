@@ -27,7 +27,10 @@ LAB_VPC_DIR="${PROVISION_DIR}/lab-vpc"
 VTT_DIR="${PROVISION_DIR}/vtt"
 STATE_ROOT="${FLEET_DIR}/states"
 LOG_ROOT="${FLEET_DIR}/logs"
-export FLEET_DIR PROVISION_DIR REPO_ROOT CLUSTER_DIR LAB_VPC_DIR VTT_DIR STATE_ROOT LOG_ROOT
+# Scratch files go under the checkout's git-ignored tmp/, not $TMPDIR, so nothing lands in the
+# operator's system tempdir. Callers mkdir -p it before mktemp -p, since a fresh clone lacks it.
+REPO_TMP="${REPO_ROOT}/tmp"
+export FLEET_DIR PROVISION_DIR REPO_ROOT CLUSTER_DIR LAB_VPC_DIR VTT_DIR STATE_ROOT LOG_ROOT REPO_TMP
 export PACKT_ACCOUNTS PACKT_REGION PACKT_DOMAIN PACKT_BLOCK MAX_PARALLEL PACKT_APPLY
 
 # Names this driver must never touch, whatever else happens.

@@ -9,6 +9,7 @@ set -euo pipefail
 FLEET_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../lib.sh
 source "${FLEET_DIR}/lib.sh"
+mkdir -p "${REPO_TMP}"
 
 STAGE="${1:-}"
 FAILS=0
@@ -67,7 +68,7 @@ gate_size() {
 gate_isolation() {
     section "Account isolation and membership"
     local account other name recorded tmp
-    tmp="$(mktemp -d)"
+    tmp="$(mktemp -d -p "${REPO_TMP}" gate-isolation.XXXXXX)"
     while read -r account; do
         live_clusters "${account}" | sort > "${tmp}/${account}.live"
         known_clusters "${account}" | sort > "${tmp}/${account}.known"
@@ -117,7 +118,7 @@ gate_health() {
 gate_tls() {
     section "L4 TLS per hostname"
     local account name hosts
-    hosts="$(mktemp)"
+    hosts="$(mktemp -p "${REPO_TMP}" gate-tls-hosts.XXXXXX)"
     while read -r account; do
         while read -r name; do
             [[ -n "${name}" ]] || continue

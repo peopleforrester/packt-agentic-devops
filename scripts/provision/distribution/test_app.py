@@ -2,6 +2,7 @@
 # ABOUTME: Covers the EKS claim path (incl. back-compat /claim), admin, export, and healthz.
 
 import csv
+from pathlib import Path
 
 import pytest
 
@@ -279,3 +280,10 @@ def test_reseeding_never_releases_an_existing_claim(tmp_path, monkeypatch):
     client = _make_client(tmp_path, monkeypatch, csv_path)
     export = client.get("/admin/export?token=test-admin-token").get_data(as_text=True)
     assert "attendee@example.com,student1" in export, "the existing claim must survive a re-seed"
+
+
+def test_tmp_path_lands_under_the_repo_tmp_dir(tmp_path):
+    # pyproject.toml sets --basetemp so test scratch stays under the repo's git-ignored tmp/ rather
+    # than following $TMPDIR into the operator's system tempdir.
+    repo_tmp = Path(__file__).resolve().parents[3] / "tmp"
+    assert tmp_path.resolve().is_relative_to(repo_tmp), f"tmp_path is {tmp_path}"
