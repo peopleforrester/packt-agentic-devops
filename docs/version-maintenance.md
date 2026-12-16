@@ -9,11 +9,17 @@ This repo has two audiences with opposite needs, so it has two policies.
 |---|---|---|
 | Tag `v1.0.0` **here** | Frozen. Never re-pinned, never moved. | Reproducing the 23 July 2026 build exactly as delivered |
 | `main` **here** | Maintained on the cadence below | Installing against a current cluster |
-| [The publisher's repository](https://github.com/PacktPublishing/Agentic-DevOps-with-Claude-Code) | Its own `v1.0.0` is the book's frozen baseline; its `main` is maintained | Readers of the book |
+| [The publisher's repository](https://github.com/PacktPublishing/Agentic-DevOps-with-Claude-Code) | Its `main` keeps the versions the book prints and takes fixes only; its `v1.0.0` is the end of Chapter 10 before any fix; its branch `next` is re-pinned on the cadence below | Readers of the book |
 
 **If you are looking for the book's code, it is the third row.** This repository is where the
 platform was built and where the event ran; the publisher's is what the chapters describe. They are
 different trees with different tags that happen to share a version number.
+
+The book prints the publisher's address with no branch or tag, so its readers land on its `main`.
+That is why the publisher's `main` does not re-pin, while `main` here does. A change carried from
+here to the publisher's repository goes to its `main` only when it moves no version away from the
+printed one; a re-pin goes to its `next`. `publisher-patches/main-keeps-the-printed-pins.patch`
+carries that policy there until it is pushed.
 
 ## Why `v1.0.0` here was not moved to the book's content
 

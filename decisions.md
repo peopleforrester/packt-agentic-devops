@@ -73,3 +73,14 @@ Answer: `docs/workshop-overview.md` carried the workshop's date and start time t
 Decided by: hecaton's run on #39, following the issue's instruction to replace a copy with a pointer.
 
 What it changes: `tests/test_repo_identity.py` fails if the overview carries the date, the start time or the KCD Texas record again, or stops pointing at conference-knowledge.
+## The publisher's main keeps the printed pins; re-pins go on next (issue #69)
+
+Date: 2026-12-16
+
+Question: Michael decided on 2026-10-25 (question 420, recorded in packt-b41697 `decisions.md` at 2026-10-25T13:00) that the publisher repository's `main` is the book's ref and keeps the pins the chapters print, with re-pins on a separate branch. What does carrying that out settle here?
+
+Answer: the separate branch is named `next`, the issue's own example. "The printed pins" are the pins at the publisher's tag `v1.0.0` (the same commit as `chapter-10`), and its `main` at `1131e55` still carries them: `git diff v1.0.0 origin/main -- components.yaml versions.lock.md charts-vendor` is empty. The freeze is enforced, not only written down: `tests/test_printed_pins.py` in the publisher's repository holds `components.yaml` and the vendored tarball list to a record taken from `v1.0.0`, and `next` deletes it in its first commit. A fix that moves a version toward what the book prints, such as the `curlimages/curl:8.12.1` mirror in #65, still belongs on `main`. The policy applies to the publisher's `main` only: `main` here stays maintained, because the book does not point at this repository.
+
+Decided by: hecaton's run on #69, under Michael's decision above. The README wording is public prose in the publisher's repository and goes to Michael before it is pushed.
+
+What it changes: `publisher-patches/main-keeps-the-printed-pins.patch` carries the change until it is pushed. Work here that re-pins (#40, the monthly drift reports #38, #72 and #79, and the 1.35 floor #52 already raised here) reaches the publisher's `next`, never its `main`.
