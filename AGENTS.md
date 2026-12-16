@@ -36,6 +36,10 @@ This repo is the source of the Packt workshop "Agentic DevOps with Claude", deli
 
 `decisions.md` is this repo's append-only log of decisions taken while running its work; the platform's architecture decisions stay in `docs/reference/decisions.md`. `PROJECT_STATE.md` is kept local and gitignored on purpose, so session state never ships in the public repo.
 
+## Ordering rule: Agentic Covenants goes last
+
+Agentic Covenants goes last, never first, until Michael says it is ready. It stays part of the conversation, but it needs polishing and has no published book yet, so no bio, tagline, positioning statement, abstract, page, plan or strategy here leads with it or with agent governance. Do not delete it: name it after the established work. Lead with the established work instead: the Accenture LearnVantage role (forward deployed engineer training, enterprise AI adoption, AI upskilling and organizational change), the book *Agentic DevOps with Claude Code* (Packt, 2026), and the MCP work, including Exam Developer for the Linux Foundation's MCP exam. The title of record and the bios themselves belong to mrf-knowledge; material already submitted keeps the title it was sent with. Requested in packt-agentic-devops#63 (2026-10-19, from talks-knowledge on Michael's instruction; related mrf-knowledge#128 and #147). `tests/test_bio_ordering.py` fails if a doc here names Agentic Covenants before the role or the MCP work, opens a paragraph with it or with governance, or this section goes missing.
+
 ## Repo map
 
 - `components.yaml` is the single source of truth for the component set. Every entry carries a pinned version. CI fails if any entry is unpinned.

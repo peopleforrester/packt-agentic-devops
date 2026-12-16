@@ -25,3 +25,15 @@ Answer: README.md gains a "Talk record" section (talk, speaker, delivery date, s
 Decided by: hecaton's run on #44 under the issue's own allowance that an item may be absent with a stated reason.
 
 What it changes: `tests/test_repo_identity.py` fails if the pointers, the symlink or this log go missing.
+
+## Agentic Covenants goes last in the instructor bios (issue #63)
+
+Date: 2026-12-16
+
+Question: Michael's rule, filed from talks-knowledge on 2026-10-19, is that Agentic Covenants goes last, never first, until he says it is ready. Which material here led with it or with agent governance, and how is it reordered?
+
+Answer: two copies of one instructor bio did, in `docs/packt-event-listing.md` and `docs/workshop-overview.md`. Both opened with "helps enterprises run agentic AI in production without getting burned by it" and called Agentic Covenants "his throughline". Each now opens with the Accenture LearnVantage role, keeps the thirty years and the MCP and Claude Code sentence next, and names Agentic Covenants after them as work he "is also developing", the phrasing of the reference long bio in #63. The opening line about not getting burned is dropped, because it framed the bio around agent risk and the reference bios do not carry it. The speaking line and the closing quote stay where they were. The title is left as it was sent with the July listing: the title of record is #37's question and mrf-knowledge's to answer. The workshop's own governance material (the Kyverno wrap, "The governance model is the differentiator") describes the platform, not Michael's positioning, and is not the lead of any document, so it stays. The rule is recorded in AGENTS.md, "Ordering rule".
+
+Decided by: hecaton's run on #63, under the issue's own instruction.
+
+What it changes: `tests/test_bio_ordering.py` fails if any Markdown doc outside the rule's own records names Agentic Covenants before the role or the MCP work, opens a paragraph with it or with governance, or if the AGENTS.md section goes missing.
