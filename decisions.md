@@ -49,3 +49,15 @@ Answer: start a trace per request. `gateway-audit-log` gains a `frontend.tracing
 Decided by: hecaton's run on #84, from the agentgateway, kagent, Loki and Grafana sources at the pinned versions; the issue allows either outcome.
 
 What it changes: `tests/test_grafana_trace_links.py` holds the chain from the policy through the collector to both datasources. The link is not yet seen on a live cluster.
+
+## The build spec is a dated record, so its stale vLLM flags get a note, not a rewrite (issue #88)
+
+Date: 2026-12-16
+
+Question: `docs/reference/build-spec.md` still tells a reader to serve vLLM with `--device cpu`, a KV cache of 8 to 16, and `SYS_NICE` for seccomp thread binding. The v0.23 manifest rejects `--device`, runs a cache of 2 with a 16Gi limit, and keeps `SYS_NICE` for `get_mempolicy`. Is the build spec a live spec to correct, or a historical record to annotate?
+
+Answer: a historical record. `docs/reference/README.md` already presents the reference files as dated, to be read for why a choice was made and not for what to install, and `spec/WORKSHOP-SPEC.md` names itself as the spec an agent runs. The paragraph stays as written and gains a note that the InferenceService manifest supersedes it, stating the three differences.
+
+Decided by: hecaton's run on #88; the issue allows either outcome.
+
+What it changes: `tests/test_build_spec_vllm_note.py` fails if the paragraph loses the note or the note stops pointing at a real manifest. `spec/phases/phase-6-model-serving.md`, which is live, still names `--device cpu` and is left for its own issue.
