@@ -49,3 +49,22 @@ spec:
             expression: request.path
           - name: agentic_platform.method
             expression: request.method
+    # Tracing is what gives each access-log record a trace to link to. agentgateway sets the OTLP
+    # record's trace context from the request's outgoing span, and creates that span only when the
+    # request is sampled (crates/agentgateway/src/proxy/httpproxy.rs and telemetry/log.rs at v1.5.0).
+    # A request that arrives with a traceparent is sampled by default, but the demo agent sends none:
+    # the kagent golang-adk model client is a plain net/http client with no trace propagation. A
+    # request without one is sampled only when randomSampling says so, and with no tracing block at
+    # all it never is. So without this block every audit record reaches Loki with no trace ID and
+    # Grafana has nothing to join. With it, the gateway starts a trace per request, exports the span
+    # to the collector, which forwards traces to Tempo, and stamps the same trace ID on the record.
+    # Loki stores that ID as the structured metadata key trace_id, which the Grafana Loki datasource
+    # in kube-prometheus-stack turns into a link to Tempo.
+    tracing:
+      backendRef:
+        kind: Service
+        name: opentelemetry-collector
+        namespace: observability
+        port: 4317
+      protocol: GRPC
+      randomSampling: "true"

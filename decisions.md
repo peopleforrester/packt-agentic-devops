@@ -37,3 +37,15 @@ Answer: no email. cert-manager's ACME `email` field is optional, and the cluster
 Decided by: hecaton's run on #78, following the fix the issue names.
 
 What it changes: `publisher-patches/cluster-run-phase-7-and-8-defects.patch` drops the field on the publisher's main. Pushing that patch stays the review session's act.
+
+## The gateway samples every request so its access logs link to a trace (issue #84)
+
+Date: 2026-12-16
+
+Question: chapter 6 says a gateway access-log line in Loki joins to a Tempo trace. Configuring the Grafana link alone would not make that true, because agentgateway v1.5.0 stamps a trace ID on an access-log record only when it samples the request, and with no tracing policy it samples only requests that arrive with a traceparent. The demo agent's model client (kagent v0.10.0 golang-adk) sends none. Should the platform start a gateway trace per request, or should the chapter stop claiming the join?
+
+Answer: start a trace per request. `gateway-audit-log` gains a `frontend.tracing` block with `randomSampling: "true"`, exporting spans to the collector, whose traces pipeline already reaches Tempo. Grafana's Loki datasource links the `trace_id` structured metadata key to Tempo and the Tempo datasource links back with a query on that key. Full sampling suits a workshop cluster that carries a handful of requests; a production gateway would lower it.
+
+Decided by: hecaton's run on #84, from the agentgateway, kagent, Loki and Grafana sources at the pinned versions; the issue allows either outcome.
+
+What it changes: `tests/test_grafana_trace_links.py` holds the chain from the policy through the collector to both datasources. The link is not yet seen on a live cluster.
