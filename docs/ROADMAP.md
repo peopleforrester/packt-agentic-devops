@@ -63,7 +63,7 @@ or in-pod nginx route, so ArgoCD syncing it adds the path with no extra step. Se
 
 ## 4. BurritoBot (Qwen-backed witchy chat)
 
-Port the full BurritoBot ai-layer from `~/repos/events/Unleash_an_Agent_Watch_It_Burn/gitops/ai-layer`
+Port the full BurritoBot ai-layer from `~/repos/talks/Unleash_an_Agent_Watch_It_Burn/gitops/ai-layer`
 (witchy storefront `web/burritbot.html`, spectator panel, menu/secret-sauce jailbreak framing,
 guards/MCP), swapping the model backend from **Bedrock/kagent to the in-cluster Qwen3 vLLM**
 (`qwen3-predictor.kserve.svc:80`, OpenAI-compatible, model `qwen3-1.7b`). Serve at

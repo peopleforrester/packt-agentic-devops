@@ -118,7 +118,8 @@ failure would appear mid-workshop across all 250 clusters. Containment is the AW
 
 A subagent dispatched for the scoping research returned nothing and only emitted idle
 pings. The knowledge repo it was told to write to
-(`~/repos/peopleforrester/mrf-knowledge`) is not cloned on this machine, which probably
+(`~/repos/peopleforrester/mrf-knowledge`) did not exist on this machine (mrf-knowledge lives at
+`~/repos/mrf/mrf-knowledge`), which probably
 stalled it, but it never said so. Check that a delegated target path exists before
 dispatching, and treat an empty subagent result as a failure to redo, never as a finding.
 
