@@ -1,0 +1,56 @@
+From 164fce0871173a28bbf0ffb1e7c6066491df7c8b Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Wed, 16 Dec 2026 12:27:13 -0500
+Subject: [PATCH] Fail the inventory schema test without jsonschema instead of
+ skipping it
+
+Chapter 2 prints `uv run --with pytest python -m pytest
+tests/test_inventory_summary.py -q` and expects 3 passed once the phase
+has run. The schema test called pytest.importorskip("jsonschema"), and
+that command never installs jsonschema, so it reported 2 passed, 1
+skipped and exited 0: the shape of the output was never checked.
+
+pyproject.toml now makes the test dependency group a uv default, so any
+`uv run` installs jsonschema and the printed command reports 3 passed.
+The test imports jsonschema plainly, inside the test so step 1 of the lab
+still fails on the missing output, and a missing validator is a failure
+rather than a skip.
+---
+ pyproject.toml                  | 6 ++++++
+ tests/test_inventory_summary.py | 6 +++++-
+ 2 files changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/pyproject.toml b/pyproject.toml
+index 573ff82..8388988 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -36,3 +36,9 @@ test = [
+     "jsonschema>=4.0",
+     "requests>=2.32",
+ ]
++
++# Any `uv run` installs the test group, so the command chapter 2 prints,
++# `uv run --with pytest python -m pytest tests/test_inventory_summary.py -q`, has jsonschema and
++# reports 3 passed once the phase has run, rather than leaving the schema test without a validator.
++[tool.uv]
++default-groups = ["test"]
+diff --git a/tests/test_inventory_summary.py b/tests/test_inventory_summary.py
+index 9591742..0e624f1 100644
+--- a/tests/test_inventory_summary.py
++++ b/tests/test_inventory_summary.py
+@@ -50,7 +50,11 @@ def test_inventory_summary_exists():
+ 
+ 
+ def test_every_device_is_identified_and_addressed_exactly_once():
+-    jsonschema = pytest.importorskip("jsonschema")
++    # Imported here rather than at the top, so step 1 of the lab still shows the missing output
++    # and not an import error. A missing jsonschema fails this test: a skip would report success
++    # for a contract nothing checked. pyproject.toml makes `uv run` install it.
++    import jsonschema
++
+     with open(SCHEMA) as handle:
+         schema = json.load(handle)
+     summary = _summary()
+-- 
+2.47.3
+
