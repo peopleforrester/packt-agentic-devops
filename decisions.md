@@ -25,3 +25,15 @@ Answer: README.md gains a "Talk record" section (talk, speaker, delivery date, s
 Decided by: hecaton's run on #44 under the issue's own allowance that an item may be absent with a stated reason.
 
 What it changes: `tests/test_repo_identity.py` fails if the pointers, the symlink or this log go missing.
+
+## The published ClusterIssuer drops its email (issue #78)
+
+Date: 2026-12-16
+
+Question: the publisher's `letsencrypt-staging` ClusterIssuer carries an address on the reserved example domain, which Let's Encrypt refuses, so cert-manager-issuers stays Degraded. The publisher's `tests/test_no_leaked_context.py` refuses any tracked address that is not an example address, so a real address cannot go there. What should the published issuer carry?
+
+Answer: no email. cert-manager's ACME `email` field is optional, and the cluster run's Gitea fix (33a19fb) dropped it and the issuer registered. This repo's own issuer keeps its workshop address, which is a real domain and registers; only the publisher's copy changes. `tests/test_cert_manager_issuers.py`, in both trees, refuses a reserved or placeholder address and accepts none.
+
+Decided by: hecaton's run on #78, following the fix the issue names.
+
+What it changes: `publisher-patches/cluster-run-phase-7-and-8-defects.patch` drops the field on the publisher's main. Pushing that patch stays the review session's act.

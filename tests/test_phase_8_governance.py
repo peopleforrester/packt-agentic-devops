@@ -1,6 +1,7 @@
 # ABOUTME: Phase 8 gate. AI-plane policies flipped to Enforce, admission denies a
 # ABOUTME: violating agent and admits a good one, and tool calls are auditable in Loki.
 import subprocess
+import time
 
 import pytest
 
@@ -68,17 +69,40 @@ def test_good_agent_admitted():
     assert res.returncode == 0, f"good agent was denied: {res.stderr.strip()}"
 
 
+# The stream scripts/ship-audit-to-loki.sh actually writes. This queried
+# {namespace="kagent"} |~ "tool", which is a third selector that nothing produces: there is no log
+# shipper for pod logs here, and the collector defines a traces pipeline only, with otlp/tempo as its
+# sole exporter. So the assertion could only ever pass by accident.
+AUDIT_QUERY = '{job="claude-audit"}'
+LOKI_QUERY_RANGE_URL = "http://loki.observability.svc:3100/loki/api/v1/query_range"
+# Wide enough to cover the agent runs of the earlier phases in one build.
+AUDIT_WINDOW_SECONDS = 24 * 3600
+
+
+def loki_audit_query_args(now=None):
+    """The URL and curl arguments that ask Loki for the audit lines in the window ending at now.
+
+    A log selector has to go to /loki/api/v1/query_range. Sent to /loki/api/v1/query, Loki answers
+    HTTP 400, "log queries are not supported as an instant query type", which this test used to
+    report as missing audit lines. scripts/verify_audit_event.py queries the same way.
+    """
+    end = time.time() if now is None else now
+    start = end - AUDIT_WINDOW_SECONDS
+    return LOKI_QUERY_RANGE_URL, [
+        "--get",
+        "--data-urlencode", f"query={AUDIT_QUERY}",
+        "--data-urlencode", f"start={int(start) * 10**9}",
+        "--data-urlencode", f"end={int(end) * 10**9}",
+        "--data-urlencode", "limit=1000",
+    ]
+
+
 @pytest.mark.integration
 def test_loki_has_attributable_agent_tool_invocations():
-    body = incluster_curl(
-        "http://loki.observability.svc:3100/loki/api/v1/query",
-        # The stream scripts/ship-audit-to-loki.sh actually writes. This queried
-        # {namespace="kagent"} |~ "tool", which is a third selector that nothing produces: there is
-        # no log shipper for pod logs here, and the collector defines a traces pipeline only, with
-        # otlp/tempo as its sole exporter. So the assertion could only ever pass by accident.
-        "--get", "--data-urlencode", 'query={job="claude-audit"}',
-        ns="observability",
-    )
+    url, curl_args = loki_audit_query_args()
+    body = incluster_curl(url, *curl_args, ns="observability")
+    status = body.rsplit("\n", 1)[-1].strip()
+    assert status == "200", f"Loki answered HTTP {status}, so the query itself failed: {body[:500]}"
     assert '"result"' in body and '"values"' in body, (
         "no audit lines under job=\"claude-audit\". Before concluding the agent was idle, check "
         "the shipper: Loki rejects out-of-order lines within a stream, so a rejected push looks "
