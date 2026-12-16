@@ -17,7 +17,8 @@ source "${FLEET_DIR}/lib.sh"
 
 readonly INTERVAL="${WATCH_INTERVAL:-180}"
 readonly PARALLEL="${WATCH_PARALLEL:-25}"
-STATE_CACHE="$(mktemp)"
+mkdir -p "${REPO_TMP}"
+STATE_CACHE="$(mktemp -p "${REPO_TMP}" watch-state.XXXXXX)"
 readonly STATE_CACHE
 trap 'rm -f "${STATE_CACHE}" "${STATE_CACHE}.new"' EXIT
 
@@ -49,7 +50,7 @@ main() {
 
     while :; do
         local names account name expected live
-        names="$(mktemp)"
+        names="$(mktemp -p "${REPO_TMP}" watch-names.XXXXXX)"
         while read -r account; do
             known_clusters "${account}" >> "${names}"
         done < <(accounts_list)

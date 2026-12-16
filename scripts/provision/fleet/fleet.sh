@@ -368,8 +368,9 @@ cmd_health() {
     # Each cluster costs 2 AWS calls, 3 kubectl and 2 HTTP round trips. Sequentially that is ~8s
     # per cluster, or over half an hour at full size, which is far too slow to gate on. The checks
     # are independent, so run them in a bounded pool.
-    work="$(mktemp)"
-    results="$(mktemp)"
+    mkdir -p "${REPO_TMP}"
+    work="$(mktemp -p "${REPO_TMP}" fleet-health-work.XXXXXX)"
+    results="$(mktemp -p "${REPO_TMP}" fleet-health-results.XXXXXX)"
     while read -r account; do
         assert_account "${account}"
         while read -r name; do

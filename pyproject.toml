@@ -6,6 +6,11 @@
 # dependencies. Collection failure is not a skipped test, it stops the whole run, so a reader typing
 # the most obvious command saw zero tests execute and no sign that the platform suite was fine.
 [tool.pytest.ini_options]
+# tmp_path lives under the checkout's git-ignored tmp/, not $TMPDIR, so test scratch never lands in
+# the operator's system tempdir. pytest resolves --basetemp against the working directory, and
+# scripts/run-tests.sh runs this suite from the repo root. pytest empties the basetemp at the start
+# of each run, so it is a subdirectory of tmp/ and differs from the distribution suite's.
+addopts = "--basetemp=tmp/pytest"
 testpaths = [
     "tests",
     "scripts/test_probes.py",

@@ -8,9 +8,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 readonly NS="workshop"
 
+# Scratch files go under the checkout's git-ignored tmp/, not $TMPDIR, so nothing lands in the
+# operator's system tempdir.
+REPO_TMP="$(cd "${SCRIPT_DIR}/../.." && pwd)/tmp"
+readonly REPO_TMP
+mkdir -p "${REPO_TMP}"
+
 # A single throwaway kubeconfig reused per cluster; cleaned up on any exit. Global so the EXIT trap can
 # always see it (a function-local would be out of scope by the time the trap fires).
-KC="$(mktemp)"
+KC="$(mktemp -p "${REPO_TMP}" gen-pool-kubeconfig.XXXXXX)"
 readonly KC
 trap 'rm -f "${KC}"' EXIT
 

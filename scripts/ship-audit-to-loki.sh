@@ -11,6 +11,10 @@ set -euo pipefail
 # increasing within each stream (Loki rejects out-of-order lines in a stream).
 
 readonly JOB_LABEL="claude-audit"
+# The push payload is scratch: it goes under the checkout's git-ignored tmp/, not the working
+# directory and not $TMPDIR.
+REPO_TMP="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tmp"
+readonly REPO_TMP
 
 AUDIT_FILE="${CLAUDE_AUDIT_FILE:-${CLAUDE_PROJECT_DIR:-.}/.claude/audit/tool-invocations.jsonl}"
 LOKI_URL="${LOKI_URL:-}"
@@ -87,7 +91,8 @@ build_payload() {
     # timestamps never lose precision to jq's double-based numbers.
     local base_s
     base_s="$(date +%s)"
-    TMP_PAYLOAD="$(mktemp -p . ship-audit.XXXXXX.json)"
+    mkdir -p "${REPO_TMP}"
+    TMP_PAYLOAD="$(mktemp -p "${REPO_TMP}" ship-audit.XXXXXX.json)"
     jq -s \
         --arg job "${JOB_LABEL}" \
         --arg base "${base_s}" \
