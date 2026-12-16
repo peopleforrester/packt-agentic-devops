@@ -19,10 +19,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # jsonschema validates the custom resources against the CRDs vendored in charts-vendor;
-      # requests is imported by the probe scripts whose pure logic is under test.
-      - run: pip install pytest pyyaml jsonschema requests
-      - name: Run the cluster-free suite
-        # testpaths in pyproject.toml scopes collection, so a bare pytest is the right invocation
-        # and stays correct as tests are added.
-        run: pytest -q
+      # uv runs both suites: the root suite with its test dependencies supplied by --with, and the
+      # distribution app in its own locked project, which pyproject.toml keeps out of the root
+      # collection.
+      - uses: astral-sh/setup-uv@v10
+      - name: Run the cluster-free suites
+        # The same script is the declared Test command, so CI and the local gate run one set of
+        # tests: the platform suite and the distribution app's test_app.py.
+        run: bash scripts/run-tests.sh

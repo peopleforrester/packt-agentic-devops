@@ -210,3 +210,12 @@ account-wide reach. The containment boundary is the AWS account, not intra-clust
 Node credentials are a lesser path: IMDS is already set to hop limit 1 with tokens
 required, so only a hostNetwork pod reaches them, and the node role carries just the CNI,
 ECR read, and worker node policies. (July 21, 2026)
+
+## D22. CI runs both cluster-free suites through scripts/run-tests.sh, with uv from setup-uv
+
+The `tests` workflow ran a bare `pytest`, which pyproject.toml scopes to the platform suite,
+so the distribution app's own tests in `scripts/provision/distribution/test_app.py` never ran
+in CI. The workflow now calls `scripts/run-tests.sh`, the declared Test command, so CI and the
+local gate run the same two suites. The script needs uv, so the workflow adds
+`astral-sh/setup-uv@v10` (v10.4.2 was the latest release on December 16, 2026).
+(December 16, 2026)
