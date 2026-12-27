@@ -4,16 +4,21 @@
 # A bare `mktemp` or a pytest `tmp_path` with no basetemp lands in $TMPDIR, which on an operator
 # machine is the shared system tempdir (packt-agentic-devops#90). Keeping scratch under the repo's
 # tmp/ puts it next to the work that made it, and .gitignore keeps it out of commits.
+import os
 import re
+import shutil
 import subprocess
-import tomllib
+import sys
 from pathlib import Path
+
+import pytest
 
 from conftest import REPO_ROOT
 
 REPO_TMP = Path(REPO_ROOT) / "tmp"
 SCRIPTS = Path(REPO_ROOT) / "scripts"
 FLEET_LIB = SCRIPTS / "provision" / "fleet" / "lib.sh"
+DISTRIBUTION = "scripts/provision/distribution"
 MKTEMP = re.compile(r"(?<![\w-])mktemp\b")
 
 
@@ -97,41 +102,48 @@ def test_repo_tmp_is_git_ignored():
     assert result.returncode == 0, "tmp/ is not git-ignored, so scratch files could be committed"
 
 
-def _addopts(pyproject):
-    with open(pyproject, "rb") as handle:
-        options = tomllib.load(handle)["tool"]["pytest"]["ini_options"]
-    assert "addopts" in options, f"{pyproject} sets no addopts, so no basetemp"
-    return options["addopts"]
+def _tmp_path_in_a_fresh_checkout(checkout, suite_dir, cwd):
+    # Runs real pytest on a suite's own conftest.py and pyproject.toml, copied into a checkout that
+    # has no tmp/ yet, as after a clone. This checkout may already have a tmp/, and $TMPDIR may
+    # point inside it, so asserting on the tmp_path this suite was handed would prove neither.
+    suite = checkout / suite_dir
+    suite.mkdir(parents=True, exist_ok=True)
+    for name in ("conftest.py", "pyproject.toml"):
+        shutil.copy(Path(REPO_ROOT) / suite_dir / name, suite / name)
+    probe = suite / "test_probe.py"
+    probe.write_text(
+        "import os\n"
+        "from pathlib import Path\n\n\n"
+        "def test_probe(tmp_path):\n"
+        "    Path(os.environ['PROBE_OUT']).write_text(str(tmp_path))\n"
+    )
+    system_tmp = checkout.parent / "system-tmp"
+    system_tmp.mkdir()
+    out = checkout.parent / "probe-out"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
+    env.update(TMPDIR=str(system_tmp), PROBE_OUT=str(out))
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", str(probe)],
+        cwd=checkout / cwd, env=env, capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not list(system_tmp.iterdir()), "pytest wrote to $TMPDIR"
+    return Path(out.read_text())
 
 
-def _basetemp(addopts, cwd):
-    match = re.search(r"--basetemp[= ](\S+)", addopts)
-    assert match, f"addopts sets no --basetemp: {addopts!r}"
-    return (Path(cwd) / match.group(1)).resolve()
+@pytest.mark.parametrize("cwd", [".", "scripts"])
+def test_root_suite_basetemp_is_under_tmp_in_a_fresh_checkout(tmp_path, cwd):
+    # components-check.yml runs pytest from scripts/, scripts/run-tests.sh from the repo root.
+    checkout = tmp_path / "checkout"
+    (checkout / cwd).mkdir(parents=True)
+    handed_out = _tmp_path_in_a_fresh_checkout(checkout, ".", cwd)
+    assert handed_out.is_relative_to(checkout / "tmp" / "pytest"), handed_out
 
 
-def test_root_suite_sets_a_basetemp_under_repo_tmp():
-    # scripts/run-tests.sh runs the root suite from the repo root, so the path is relative to it.
-    basetemp = _basetemp(_addopts(Path(REPO_ROOT) / "pyproject.toml"), REPO_ROOT)
-    assert basetemp.parent == REPO_TMP and basetemp != REPO_TMP
-
-
-def test_distribution_suite_sets_a_basetemp_under_repo_tmp():
-    # uv run --directory makes the distribution app's own directory the working directory.
-    app_dir = SCRIPTS / "provision" / "distribution"
-    basetemp = _basetemp(_addopts(app_dir / "pyproject.toml"), app_dir)
-    assert basetemp.parent == REPO_TMP and basetemp != REPO_TMP
-
-
-def test_the_two_suites_do_not_share_a_basetemp():
-    # pytest empties its basetemp at the start of a run, so a shared one would let either suite
-    # delete the other's files.
-    root = _basetemp(_addopts(Path(REPO_ROOT) / "pyproject.toml"), REPO_ROOT)
-    app_dir = SCRIPTS / "provision" / "distribution"
-    dist = _basetemp(_addopts(app_dir / "pyproject.toml"), app_dir)
-    assert root != dist
-
-
-def test_tmp_path_lands_under_repo_tmp(tmp_path):
-    # The live check: the fixture this suite actually hands out sits under the checkout's tmp/.
-    assert tmp_path.resolve().is_relative_to(REPO_TMP), f"tmp_path is {tmp_path}"
+@pytest.mark.parametrize("cwd", [".", DISTRIBUTION])
+def test_distribution_suite_basetemp_is_under_tmp_in_a_fresh_checkout(tmp_path, cwd):
+    # Its own subdirectory: pytest empties its basetemp at the start of a run, so a shared one would
+    # let either suite delete the other's files.
+    checkout = tmp_path / "checkout"
+    handed_out = _tmp_path_in_a_fresh_checkout(checkout, DISTRIBUTION, cwd)
+    assert handed_out.is_relative_to(checkout / "tmp" / "pytest-distribution"), handed_out

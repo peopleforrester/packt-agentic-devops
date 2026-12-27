@@ -10,8 +10,9 @@ readonly NS="workshop"
 
 # Scratch files go under the checkout's git-ignored tmp/, not $TMPDIR, so nothing lands in the
 # operator's system tempdir.
-REPO_TMP="$(cd "${SCRIPT_DIR}/../.." && pwd)/tmp"
-readonly REPO_TMP
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+REPO_TMP="${REPO_ROOT}/tmp"
+readonly REPO_ROOT REPO_TMP
 mkdir -p "${REPO_TMP}"
 
 # A single throwaway kubeconfig reused per cluster; cleaned up on any exit. Global so the EXIT trap can

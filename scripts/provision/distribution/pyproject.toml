@@ -24,8 +24,5 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-# tmp_path lives under the repo's git-ignored tmp/, not $TMPDIR. `uv run --directory` makes this
-# directory the working directory, which --basetemp is resolved against, hence the three levels up.
-# pytest empties the basetemp at the start of each run, so it differs from the root suite's.
-addopts = "-q --basetemp=../../../tmp/pytest-distribution"
+addopts = "-q"
 testpaths = ["test_app.py"]
