@@ -184,7 +184,7 @@ Kubernetes version: pin to 1.35 or 1.36 (both in standard EKS support through th
 Requirements:
 - Browser-delivered terminal and kubeconfig, zero local setup (same promise as KCD Texas).
 - Up to 300 concurrent environments, provisioned and warm before 11:00 AM EDT, torn down 2 hours after the session closes (session runs 11:00 AM to 3:00 PM EDT, so teardown is approximately 5:00 PM EDT). Environments do not persist for take-home; the repo is the take-home.
-- Each environment is a bare cluster: up, with credentials handed to the attendee, and nothing else. ArgoCD is not installed and the repo is not cloned. The attendee's own agentic CLI, driven by the spec, installs ArgoCD, clones the repo, and builds every phase. Precedent: at KCD Texas the full build took about 20 minutes from a bare cluster.
+- Each environment is a bare cluster: up, with credentials handed to the attendee, and nothing else. ArgoCD is not installed and the repo is not cloned. The attendee's own agentic CLI, driven by the spec, installs ArgoCD, clones the repo, and builds every phase. Precedent: at KCD Texas the full build took about 20 minutes from a bare cluster. (KCD Texas was delivered; no source outside this repo was found for the 20-minute figure, so treat it as unsupported: conference-knowledge#424, December 2026.)
 - Per the doctrine, if attendee environments fail at scale, the workshop proceeds untouched.
 
 ### 6.3 Provisioning platform (resolved: EKS)
@@ -260,6 +260,8 @@ Each module section below defines what gets built ahead of time, what happens li
 - **B12:** llm-d shown as the scheduling layer: where distributed inference sits in the topology. This beat is allowed to be architecture-on-screen rather than a deep demo; llm-d at CNCF Sandbox maturity gets honest framing, not inflated claims.
 
 **CPU model selection.** Default model of record: `Qwen/Qwen3-1.7B`, with `Qwen/Qwen3-0.6B` as the backup (same architecture and vLLM code path, one-line model-id swap, about 3x faster). These replace the spec's original trio (Qwen2.5-0.5B, SmolLM2-360M, TinyLlama-1.1B), all of which Qwen3 now outclasses. Disable thinking mode (`enable_thinking=false`) so CPU latency stays low and the output is direct chat. Serve via the prebuilt CPU image `vllm/vllm-openai-cpu:v0.23.0-x86_64` with `--device cpu --dtype bfloat16`, `VLLM_CPU_KVCACHE_SPACE` 8 to 16, and the `SYS_NICE` capability on the pod (thread binding is blocked by seccomp without it). Benchmark in Phase 3.
+
+> **Superseded by the manifest.** The serving flags above are the June 2026 plan and are kept as written. What runs is `solution/platform/2-ai-plane/vllm/manifests/inferenceservice.yaml`, and it differs in three places, each validated on a live cluster. vLLM v0.23 `vllm serve` rejects `--device=cpu`, so the manifest passes only `--dtype=bfloat16`; the CPU image is CPU-only without the flag. It sets `VLLM_CPU_KVCACHE_SPACE` 2 with a 16Gi memory limit, because a larger cache OOMKilled the pod on the shared 32GB t3.2xlarge node. It keeps `SYS_NICE`, for the reason vLLM's v0.23.0 CPU install guide gives: `get_mempolicy`, the NUMA memory-policy syscall. Copy settings from the manifest, not from this paragraph.
 
 Gate: first visible token within 10 seconds, full response within 30, on t3.2xlarge (the resolved node, section 6.6). The plan, in order of safety:
 - Serve Qwen3-1.7B live on t3.2xlarge with the model pre-warmed (weights loaded before the beat). This is the target.

@@ -1,6 +1,6 @@
 # Preflight Checklist
 
-The 9:30 AM EDT event-day ritual, 90 minutes before the 11:00 AM start. Most of this is `scripts/preflight.sh`, which exits nonzero on any failure. Run it against the primary and the hot spare, then clear the manual items.
+The event-day ritual, run 90 minutes before the session starts. Most of this is `scripts/preflight.sh`, which exits nonzero on any failure. Run it against the primary and the hot spare, then clear the manual items.
 
 ## Run the script (primary, then spare)
 

@@ -110,6 +110,8 @@ OpenTelemetry GenAI semantic conventions: status is Development, not stable. The
 
 vLLM CPU flags: `--device cpu --dtype bfloat16`, `VLLM_CPU_KVCACHE_SPACE=8` to `16`, `VLLM_CPU_OMP_THREADS_BIND=0-6`. The pod needs the `SYS_NICE` capability or thread binding is blocked by seccomp.
 
+> **Superseded by the manifest.** These are the June 2026 flags, kept as found. `solution/platform/2-ai-plane/vllm/manifests/inferenceservice.yaml` runs what was validated live: no `--device` flag, because v0.23 `vllm serve` rejects `--device=cpu`; `VLLM_CPU_KVCACHE_SPACE` 2 with a 16Gi memory limit; `SYS_NICE` for the `get_mempolicy` NUMA syscall.
+
 ---
 
 ## 3. Corrections applied to the build spec

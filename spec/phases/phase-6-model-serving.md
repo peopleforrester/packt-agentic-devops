@@ -20,7 +20,7 @@
 **Completion promise:** `<promise>PHASE6_DONE</promise>`
 
 **Key decisions:**
-- vLLM CPU: `--device cpu --dtype bfloat16`, `VLLM_CPU_KVCACHE_SPACE` 2 to 4 on the t3.2xlarge, `SYS_NICE`, `--max-model-len` well below 32768. Pre-warm the model; the pre-warmed-request fallback exists if the latency gate is missed.
+- vLLM CPU: the CPU image is CPU-only, so pass no `--device` flag; v0.23 `vllm serve` rejects it and the server does not start. Pass `--dtype=bfloat16` and `--max-model-len=8192`, set `VLLM_CPU_KVCACHE_SPACE` 2 with a 16Gi memory limit on the t3.2xlarge (a larger cache OOMKilled the pod on the shared 32GB node), and add `SYS_NICE` for vLLM's `get_mempolicy` NUMA syscall. `solution/platform/2-ai-plane/vllm/manifests/inferenceservice.yaml` is the validated flag set. Pre-warm the model; the pre-warmed-request fallback exists if the latency gate is missed.
 - KServe RawDeployment, not Knative (Knative mode is phasing out). InferenceService is `v1beta1`; treat LLMInferenceService (v1alpha1, built on llm-d) as preview.
 - vLLM is PyTorch Foundation, not CNCF. llm-d is CNCF Sandbox, pre-1.0; do not call it production-ready.
 

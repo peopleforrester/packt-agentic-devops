@@ -9,9 +9,7 @@ import os
 import subprocess
 import sys
 
-import pytest
-
-yaml = pytest.importorskip("yaml")
+import yaml
 
 from conftest import REPO_ROOT
 

@@ -26,7 +26,7 @@ Attendee clusters route the in-cluster agents to the in-cluster vLLM over an Ope
 
 ## D6. Live build scope: bare cluster, students build everything
 
-The only thing pre-staged is a bare cluster, up, with credentials handed to the student at the start. ArgoCD is not installed, the repo is not cloned, nothing is synced. The student's own agentic CLI, driven by the spec document, builds everything from Phase 0, including installing ArgoCD and cloning the repo. Precedent: at KCD Texas, students completed the full build in about 20 minutes of a 90-minute session. Nothing is compiled from source live; the build deploys pre-built images via GitOps, which is why it is fast. (June 19, 2026)
+The only thing pre-staged is a bare cluster, up, with credentials handed to the student at the start. ArgoCD is not installed, the repo is not cloned, nothing is synced. The student's own agentic CLI, driven by the spec document, builds everything from Phase 0, including installing ArgoCD and cloning the repo. Precedent: at KCD Texas, students completed the full build in about 20 minutes of a 90-minute session. (KCD Texas was delivered; no source outside this repo was found for the 20-minute figure, so treat it as unsupported: conference-knowledge#424, December 2026.) Nothing is compiled from source live; the build deploys pre-built images via GitOps, which is why it is fast. (June 19, 2026)
 
 ## D7. Pacing: the spec forces stops between phases
 

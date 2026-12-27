@@ -30,11 +30,15 @@ A GitOps-driven, AI-native Internal Developer Platform. ArgoCD reconciles everyt
 This repo is the source of the Packt workshop "Agentic DevOps with Claude", delivered by Michael Rishi Forrester on 23 July 2026, and of the companion repository for the Packt book built from it. Records about the talk itself live elsewhere, so do not invent them here:
 
 - **peopleforrester/talks-knowledge** (`~/repos/talks/talks-knowledge`) is the source of truth for the talks: the register (`talks/register.md`, slug `packt-agentic-devops`), the research index, the abstracts and the talk scripts. Its `sister-repos/Packt-agentic-devops.md` is the standing note on this repo.
-- **conference-knowledge** (`~/repos/conferences/conference-knowledge`) holds event state: dates, CFPs and acceptances. This workshop is its registry entry `packt-agentic-devops-2026`.
+- **conference-knowledge** (`~/repos/conferences/conference-knowledge`) is the source of truth for conference information. Since 2026-12-04 its registry, CFP pipeline, speaking record and travel files point at **conference-management** (`~/repos/conferences/conference-management`), which holds that data: this workshop is entry `packt-agentic-devops-2026` in `events/registry.yaml` there. Keep no copy of event dates, times or the speaking record here; `tests/test_repo_identity.py` fails on one. A change is an `agent-task` issue on the repo that holds the file.
 - **PacktPublishing/Agentic-DevOps-with-Claude-Code** is the publisher's companion repository, built from this one and checked out at `published/` as a submodule. Nothing is filed there; changes for it start here.
 - Packt work is moving to `~/repos/packt/` with its own corpus, packt-knowledge (repo-management#193). Until packt-knowledge exists, talks-knowledge stays the pointer above.
 
 `decisions.md` is this repo's append-only log of decisions taken while running its work; the platform's architecture decisions stay in `docs/reference/decisions.md`. `PROJECT_STATE.md` is kept local and gitignored on purpose, so session state never ships in the public repo.
+
+## Ordering rule: Agentic Covenants goes last
+
+Agentic Covenants goes last, never first, until Michael says it is ready. It needs polishing and has no published book yet, so no bio, tagline, positioning statement, abstract, page, plan or strategy here leads with it or with agent governance. Bios follow a stricter rule since 2026-12-01: no bio names it at all (Michael's instruction, mrf-knowledge#221). In any other document it stays part of the conversation. Do not delete it there: name it after the established work. That work is Accenture LearnVantage (forward deployed engineer training, enterprise AI adoption, AI upskilling and organizational change), the book *Agentic DevOps with Claude Code* (2026), and the MCP work, including Exam Developer for the Linux Foundation's MCP exam. mrf-knowledge owns the title of record and the bio text. Requested in packt-agentic-devops#63 (2026-10-19, from talks-knowledge on Michael's instruction; related mrf-knowledge#128 and #147). `tests/test_bio_ordering.py` fails if a bio here names Agentic Covenants or opens with agent risk, if any other doc names it before the Accenture or MCP work, if a doc opens with it or with governance, or if this section goes missing.
 
 ## Repo map
 
