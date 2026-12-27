@@ -1,0 +1,366 @@
+From eb8dad5556c4df2266c349b9d2c00d9306b7f5df Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Sun, 27 Dec 2026 17:24:07 -0500
+Subject: [PATCH] Link gateway access logs in Loki to their Tempo traces in
+ Grafana
+
+The gateway audit policy sent its access logs to the collector, which
+defined only a traces pipeline. The records fell through to the chart's
+default logs pipeline, whose only exporter is debug, so they reached the
+collector's stdout and were never stored. The collector now has a logs
+pipeline that exports to Loki's OTLP endpoint.
+
+agentgateway v1.3.0 stamps a trace ID on an access-log record only for a
+sampled request, and with no tracing policy it samples only a request
+that carries a traceparent. The audit policy now traces every request to
+the collector, which forwards spans to Tempo.
+
+Loki stores the trace ID as the structured metadata key trace_id. The
+Loki datasource gains a label-type derived field that links it to Tempo,
+and the Tempo datasource gains tracesToLogsV2 with a custom query on that
+key, since the default query searches the line body and the gateway's
+records have none. Link variables carry a doubled dollar sign so
+Grafana's provisioning does not expand them as environment variables.
+
+tests/test_grafana_trace_links.py asserts the chain without a cluster,
+and test_agentgateway_manifests.py follows the audit policy to Loki.
+---
+ .../kube-prometheus-stack/application.yaml    |  26 ++++
+ .../opentelemetry-collector/application.yaml  |  13 ++
+ .../manifests/audit-policy.yaml               |  23 ++-
+ tests/test_agentgateway_manifests.py          |  51 +++++++
+ tests/test_grafana_trace_links.py             | 144 ++++++++++++++++++
+ 5 files changed, 256 insertions(+), 1 deletion(-)
+ create mode 100644 tests/test_grafana_trace_links.py
+
+diff --git a/solution/platform/1-foundation/kube-prometheus-stack/application.yaml b/solution/platform/1-foundation/kube-prometheus-stack/application.yaml
+index 59466f5..7504c8d 100644
+--- a/solution/platform/1-foundation/kube-prometheus-stack/application.yaml
++++ b/solution/platform/1-foundation/kube-prometheus-stack/application.yaml
+@@ -42,17 +42,43 @@ spec:
+           # Tempo, so logs and traces are invisible in Grafana and the phase-2 datasource
+           # check fails. Wire both to their in-cluster Services: the Loki gateway (port 80)
+           # and the Tempo query API (port 3200).
++          #
++          # The two datasources also link to each other, so a gateway access-log line opens its
++          # trace and a trace opens its log lines. Loki's OTLP ingest stores a record's trace ID as
++          # the structured metadata key trace_id (pkg/loghttp/push/otlp.go at Loki v3.7.2), not in
++          # the line body; agentgateway's access-log records have an empty body. So the Loki link
++          # matches the trace_id label (matcherType label matches structured metadata too), and the
++          # Tempo link filters on that key in a custom query, because Grafana's default trace-to-logs
++          # query searches the line body for the trace ID and finds nothing. The chart writes these
++          # values into a Grafana provisioning file, where $ starts an environment variable, so the
++          # link variables are written $${...} to reach Grafana as ${...}.
+           additionalDataSources:
+             - name: Loki
+               type: loki
+               uid: loki
+               access: proxy
+               url: http://loki-gateway.observability.svc
++              jsonData:
++                derivedFields:
++                  - name: TraceID
++                    matcherType: label
++                    matcherRegex: trace_id
++                    datasourceUid: tempo
++                    url: "$${__value.raw}"
++                    urlDisplayLabel: View trace
+             - name: Tempo
+               type: tempo
+               uid: tempo
+               access: proxy
+               url: http://tempo.observability.svc:3200
++              jsonData:
++                tracesToLogsV2:
++                  datasourceUid: loki
++                  # The access-log record is emitted when the request completes, after the span ends.
++                  spanStartTimeShift: "-1m"
++                  spanEndTimeShift: "1m"
++                  customQuery: true
++                  query: '{service_name=~".+"} | trace_id="$${__trace.traceId}"'
+   destination:
+     server: https://kubernetes.default.svc
+     namespace: observability
+diff --git a/solution/platform/1-foundation/opentelemetry-collector/application.yaml b/solution/platform/1-foundation/opentelemetry-collector/application.yaml
+index ebb8c4f..90fa442 100644
+--- a/solution/platform/1-foundation/opentelemetry-collector/application.yaml
++++ b/solution/platform/1-foundation/opentelemetry-collector/application.yaml
+@@ -47,12 +47,25 @@ spec:
+               endpoint: tempo.observability.svc:4317
+               tls:
+                 insecure: true
++            # Loki 3.x ingests OTLP natively at /otlp; otlphttp appends /v1/logs. The loki
++            # exporter is not in the k8s distribution, and Loki's own docs point at OTLP.
++            # SingleBinary mode serves the push API on the loki Service, port 3100, and
++            # auth_enabled is false, so no tenant header is needed.
++            otlphttp/loki:
++              endpoint: http://loki.observability.svc:3100/otlp
+           service:
+             pipelines:
+               traces:
+                 receivers: [otlp]
+                 processors: [memory_limiter, resourcedetection, batch]
+                 exporters: [otlp/tempo]
++              # The agentgateway audit policy sends access logs here over OTLP. Without this
++              # entry the chart's default logs pipeline applies, whose only exporter is debug,
++              # so every audit record lands on the collector's stdout and never reaches Loki.
++              logs:
++                receivers: [otlp]
++                processors: [memory_limiter, resourcedetection, batch]
++                exporters: [otlphttp/loki]
+   destination:
+     server: https://kubernetes.default.svc
+     namespace: observability
+diff --git a/solution/platform/2-ai-plane/agentgateway-runtime/manifests/audit-policy.yaml b/solution/platform/2-ai-plane/agentgateway-runtime/manifests/audit-policy.yaml
+index c56d257..5730dfa 100644
+--- a/solution/platform/2-ai-plane/agentgateway-runtime/manifests/audit-policy.yaml
++++ b/solution/platform/2-ai-plane/agentgateway-runtime/manifests/audit-policy.yaml
+@@ -30,7 +30,8 @@ spec:
+   frontend:
+     accessLog:
+       otlp:
+-        # The collector the observability plane already runs; it forwards to Tempo. Sending audit
++        # The collector the observability plane already runs; it forwards traces to Tempo and logs,
++        # these records included, to Loki through its logs pipeline. Sending audit
+         # to the same collector as traces means one pipeline to operate and one place where a
+         # dropped record shows up, rather than a second path that can fail silently.
+         backendRef:
+@@ -48,3 +49,23 @@ spec:
+             expression: request.path
+           - name: agentic_platform.method
+             expression: request.method
++    # Tracing is what gives each access-log record a trace to link to. agentgateway sets the OTLP
++    # record's trace context from the request's outgoing span, and creates that span only when the
++    # request is sampled (crates/agentgateway/src/proxy/httpproxy.rs and telemetry/log.rs at v1.3.0).
++    # A request that arrives with a traceparent is sampled by default, but a caller has to send one.
++    # A curl through the gateway sends none, and neither does kagent's Go runtime, whose model client
++    # is a plain net/http client. The Python runtime, the kagent v0.9.9 default, sends one only while
++    # agent tracing is on. A request without a traceparent is sampled only when randomSampling says
++    # so, and with no tracing block at all it never is: its audit record reaches Loki with no trace ID
++    # and Grafana has nothing to join. With this block the gateway starts a trace for such a request,
++    # exports its span to the collector, which forwards traces to Tempo, and stamps the same trace ID
++    # on the record. Loki stores that ID as the structured metadata key trace_id, which the Grafana
++    # Loki datasource in kube-prometheus-stack turns into a link to Tempo.
++    tracing:
++      backendRef:
++        kind: Service
++        name: opentelemetry-collector
++        namespace: observability
++        port: 4317
++      protocol: GRPC
++      randomSampling: "true"
+diff --git a/tests/test_agentgateway_manifests.py b/tests/test_agentgateway_manifests.py
+index f7b0862..960d8b2 100644
+--- a/tests/test_agentgateway_manifests.py
++++ b/tests/test_agentgateway_manifests.py
+@@ -357,6 +357,57 @@ def test_audit_logging_is_actually_configured():
+         assert otlp.get("backendRef", {}).get("name"), "otlp requires a backendRef name"
+ 
+ 
++COLLECTOR_APP = os.path.join(
++    REPO_ROOT, "solution", "platform", "1-foundation", "opentelemetry-collector", "application.yaml"
++)
++LOKI_OTLP_ENDPOINT = "http://loki.observability.svc:3100/otlp"
++
++
++def test_audit_logs_reach_loki_not_the_debug_exporter():
++    """An access log that reaches the collector is not yet an audit record anyone can query.
++
++    The collector Application once defined only a traces pipeline, so the audit records fell
++    through to the chart's default logs pipeline, whose only exporter is debug: they were printed
++    to the collector's stdout and never stored. Every Application stayed green. This follows the
++    audit policy's backendRef to the collector and asserts the collector's logs pipeline takes
++    OTLP in and sends it to Loki's OTLP endpoint.
++    """
++    sinks = [
++        d["spec"]["frontend"]["accessLog"]["otlp"]["backendRef"]
++        for _f, d in _manifest_docs()
++        if d["kind"] == "AgentgatewayPolicy"
++        and ((d["spec"].get("frontend", {}) or {}).get("accessLog") or {}).get("otlp")
++    ]
++    assert sinks, "no AgentgatewayPolicy ships access logs over OTLP"
++
++    app = yaml.safe_load(open(COLLECTOR_APP))
++    release = app["spec"]["source"]["helm"].get("releaseName", app["metadata"]["name"])
++    namespace = app["spec"]["destination"]["namespace"]
++    for ref in sinks:
++        assert (ref["name"], ref.get("namespace")) == (release, namespace), (
++            f"access logs go to {ref.get('namespace')}/{ref['name']}, not the collector Service "
++            f"{namespace}/{release}, so the pipeline asserted below is not the one they reach"
++        )
++
++    config = app["spec"]["source"]["helm"]["valuesObject"]["config"]
++    logs = config["service"]["pipelines"].get("logs")
++    assert logs, (
++        "the collector defines no logs pipeline, so the chart default applies and audit records "
++        "stop at its debug exporter"
++    )
++    assert "otlp" in logs["receivers"], "the logs pipeline does not receive OTLP"
++    assert "debug" not in logs["exporters"], "the logs pipeline still exports to debug"
++    loki_exporters = [
++        name for name in logs["exporters"]
++        if name.split("/")[0] == "otlphttp"
++        and config["exporters"][name].get("endpoint") == LOKI_OTLP_ENDPOINT
++    ]
++    assert loki_exporters, (
++        f"no logs exporter sends OTLP over HTTP to {LOKI_OTLP_ENDPOINT}; exporters are "
++        f"{logs['exporters']}"
++    )
++
++
+ def test_mtls_gateway_validates_client_certificates():
+     """The mTLS Gateway must validate client certs, and must do it the way the current API expects.
+ 
+diff --git a/tests/test_grafana_trace_links.py b/tests/test_grafana_trace_links.py
+new file mode 100644
+index 0000000..d6292f0
+--- /dev/null
++++ b/tests/test_grafana_trace_links.py
+@@ -0,0 +1,144 @@
++# ABOUTME: Asserts a gateway access-log line in Loki links to its Tempo trace in Grafana and back,
++# ABOUTME: following the chain from the agentgateway policy through the collector to both datasources.
++#
++# Every link in this chain fails silently. A record without a trace ID, a derived field that
++# matches nothing, or a trace-to-logs query that searches the wrong place all leave Grafana showing
++# a log line with no way through to its trace, and every Application stays green.
++import glob
++import os
++import re
++
++import yaml
++
++from conftest import REPO_ROOT
++
++GRAFANA_APP = os.path.join(
++    REPO_ROOT, "solution", "platform", "1-foundation", "kube-prometheus-stack", "application.yaml"
++)
++COLLECTOR_APP = os.path.join(
++    REPO_ROOT, "solution", "platform", "1-foundation", "opentelemetry-collector", "application.yaml"
++)
++GATEWAY_MANIFESTS = os.path.join(
++    REPO_ROOT, "solution", "platform", "2-ai-plane", "agentgateway-runtime", "manifests", "*.yaml"
++)
++TEMPO_OTLP_ENDPOINT = "tempo.observability.svc:4317"
++# Loki's OTLP ingest stores LogRecord.TraceId under this structured metadata key.
++LOKI_TRACE_ID_KEY = "trace_id"
++
++
++def _datasources():
++    app = yaml.safe_load(open(GRAFANA_APP))
++    sources = app["spec"]["source"]["helm"]["valuesObject"]["grafana"]["additionalDataSources"]
++    by_type = {}
++    for source in sources:
++        assert source["type"] not in by_type, f"two {source['type']} datasources; the link is ambiguous"
++        by_type[source["type"]] = source
++    assert {"loki", "tempo"} <= set(by_type), f"datasources are {sorted(by_type)}"
++    return by_type["loki"], by_type["tempo"]
++
++
++def _gateway_policies():
++    for path in sorted(glob.glob(GATEWAY_MANIFESTS)):
++        for doc in yaml.safe_load_all(open(path)):
++            if doc and doc.get("kind") == "AgentgatewayPolicy":
++                yield doc
++
++
++def test_loki_access_log_lines_link_to_their_tempo_trace():
++    loki, tempo = _datasources()
++    fields = (loki.get("jsonData") or {}).get("derivedFields") or []
++    links = [
++        f for f in fields
++        if f.get("matcherType") == "label"
++        and re.fullmatch(f.get("matcherRegex", ""), LOKI_TRACE_ID_KEY)
++    ]
++    assert links, (
++        f"no Loki derived field matches the {LOKI_TRACE_ID_KEY} label. Access-log records carry "
++        "their trace ID as structured metadata, not in the line body, so a regex derived field "
++        f"finds nothing. Fields are {fields}"
++    )
++    for link in links:
++        assert link.get("datasourceUid") == tempo["uid"], (
++            f"the trace link points at datasource {link.get('datasourceUid')!r}, not Tempo "
++            f"({tempo['uid']!r})"
++        )
++        assert link.get("url") == "$${__value.raw}", (
++            "the link must query Tempo for the matched value. The chart writes this into a Grafana "
++            "provisioning file, where an unescaped ${...} is read as an environment variable and "
++            f"becomes empty. url is {link.get('url')!r}"
++        )
++
++
++def test_tempo_traces_link_to_their_access_log_lines():
++    loki, tempo = _datasources()
++    to_logs = (tempo.get("jsonData") or {}).get("tracesToLogsV2")
++    assert to_logs, "the Tempo datasource sets no tracesToLogsV2, so a trace cannot open its logs"
++    assert to_logs.get("datasourceUid") == loki["uid"], (
++        f"trace-to-logs points at {to_logs.get('datasourceUid')!r}, not Loki ({loki['uid']!r})"
++    )
++    # Without a custom query Grafana searches the line body for the trace ID, and the gateway's
++    # access-log records have an empty body.
++    assert to_logs.get("customQuery") is True, "trace-to-logs uses the default line-body search"
++    query = to_logs.get("query", "")
++    selector, _, pipeline = query.partition("}")
++    assert LOKI_TRACE_ID_KEY not in selector, (
++        f"{LOKI_TRACE_ID_KEY} is structured metadata, which Loki refuses in a stream selector: {query}"
++    )
++    assert f'| {LOKI_TRACE_ID_KEY}="$${{__trace.traceId}}"' in pipeline, (
++        f"the query does not filter on {LOKI_TRACE_ID_KEY} with the escaped trace ID: {query}"
++    )
++
++
++def test_no_datasource_link_variable_is_read_as_an_environment_variable():
++    text = yaml.safe_dump(_datasources())
++    unescaped = re.findall(r"(?<!\$)\$\{[^}]*\}", text)
++    assert not unescaped, (
++        f"Grafana expands {unescaped} as environment variables when it provisions the datasource, "
++        "so the link loses its value. Write them as $${...}."
++    )
++
++
++def test_gateway_access_logs_carry_the_trace_id_of_a_trace_tempo_stores():
++    """agentgateway stamps a trace ID on an access-log record only when it samples the request.
++
++    A caller that sends no traceparent, such as a curl through the gateway, is sampled only when
++    randomSampling is set on a frontend tracing block. The span that block exports has to reach
++    Tempo, or the log line links to a trace that does not exist.
++    """
++    linked = []
++    for policy in _gateway_policies():
++        frontend = policy["spec"].get("frontend") or {}
++        if (frontend.get("accessLog") or {}).get("otlp") and frontend.get("tracing"):
++            linked.append(policy)
++    assert linked, (
++        "no AgentgatewayPolicy sets both frontend.accessLog.otlp and frontend.tracing, so access "
++        "logs reach Loki with no trace ID and Grafana has nothing to link"
++    )
++
++    collector = yaml.safe_load(open(COLLECTOR_APP))
++    release = collector["spec"]["source"]["helm"].get("releaseName", collector["metadata"]["name"])
++    namespace = collector["spec"]["destination"]["namespace"]
++    config = collector["spec"]["source"]["helm"]["valuesObject"]["config"]
++    traces = config["service"]["pipelines"]["traces"]
++    assert "otlp" in traces["receivers"], "the collector's traces pipeline does not receive OTLP"
++    assert any(
++        config["exporters"].get(name, {}).get("endpoint") == TEMPO_OTLP_ENDPOINT
++        for name in traces["exporters"]
++    ), f"the collector's traces pipeline does not export to {TEMPO_OTLP_ENDPOINT}"
++
++    for policy in linked:
++        tracing = policy["spec"]["frontend"]["tracing"]
++        name = policy["metadata"]["name"]
++        assert str(tracing.get("randomSampling", "")).strip() in {"true", "1", "1.0"}, (
++            f"{name} samples requests without a traceparent at {tracing.get('randomSampling')!r}; "
++            "every unsampled request's access-log line has no trace to link to"
++        )
++        ref = tracing.get("backendRef") or {}
++        assert (ref.get("name"), ref.get("namespace")) == (release, namespace), (
++            f"{name} exports spans to {ref.get('namespace')}/{ref.get('name')}, not the collector "
++            f"Service {namespace}/{release} whose traces pipeline reaches Tempo"
++        )
++        assert ref.get("port") == 4317 and tracing.get("protocol", "GRPC") == "GRPC", (
++            f"{name} exports spans to port {ref.get('port')} over {tracing.get('protocol')}; the "
++            "collector's OTLP gRPC receiver is on 4317"
++        )
+-- 
+2.47.3
+
