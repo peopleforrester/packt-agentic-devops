@@ -48,8 +48,9 @@ spec:
         # The repo was relying on `instrumentation.opentelemetry.io/inject-python` on the Agent CR
         # instead, and that annotation cannot work here on three separate counts. The agent runs
         # ghcr.io/kagent-dev/kagent/golang-adk, a Go binary, so the Python instrumentation would
-        # not attach to it. The kagent controller does not copy the Agent CR's annotations onto the
-        # Deployment it generates, so the OTel Operator never sees it. And no Instrumentation
+        # not attach to it. The kagent controller copies the Agent CR's annotations onto the metadata
+        # of the Deployment it generates but not onto its pod template, and the OTel Operator reads
+        # them from the pod or its namespace, so it never sees this one. And no Instrumentation
         # resource exists in the cluster for the operator to act on even if it did.
         #
         # kagent exports natively, so this is the path that works. The annotation stays because a

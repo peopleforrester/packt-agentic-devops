@@ -680,8 +680,9 @@ CR, which cannot work here on three separate counts:
 
 1. The agent runs `ghcr.io/kagent-dev/kagent/golang-adk`, a **Go** binary. Python instrumentation
    does not attach to it.
-2. The kagent controller does not copy the Agent CR's annotations onto the Deployment it generates.
-   The pod template carries only `kagent.dev/config-hash`, so the OTel Operator never sees it.
+2. The kagent controller copies the Agent CR's annotations onto the metadata of the Deployment it
+   generates but not onto its pod template. The pod template carries only `kagent.dev/config-hash`,
+   and the OTel Operator reads annotations from the pod or its namespace, so it never sees this one.
 3. No `Instrumentation` resource exists in the cluster for the operator to act on in any case.
 
 A Kyverno policy requires that annotation, so the platform was certifying a control that does
