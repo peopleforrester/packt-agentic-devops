@@ -228,7 +228,7 @@ fails if a bare major ref for setup-uv returns. (December 16, 2026)
 ## D23. The prompt guard keeps LLM Guard 0.3.16 behind an adapter; the scanner swap waits for the spec
 
 agentgateway's prompt guard posted to `llm-guard-adapter`, which nothing built or ran (issue #58,
-then #85). Two ways to make the guard real: write the adapter around LLM Guard 0.3.16, which is
+then #85). To make the guard real we could write the adapter around LLM Guard 0.3.16, which is
 archived upstream, or swap the scanner for one that speaks agentgateway's webhook contract.
 `docs/version-drift-2026-09.md` asks for the swap to be chosen before a CVE forces it.
 
@@ -239,7 +239,7 @@ fixed dependency. A different scanner is a spec change, and so the presenter's c
 risk stands: no CVE in LLM Guard will be fixed upstream. The adapter keeps it contained, because
 the scanner sits behind one HTTP contract and a swap replaces one ConfigMap and one Deployment.
 
-The two contracts, read from source rather than the docs, which give neither in full:
+The docs give neither contract in full, so both were read from source.
 
 - agentgateway v1.5.0 (`crates/agentgateway/src/llm/policy/webhook.rs`, `crates/llm/src/lib.rs`)
   POSTs `{"body": {"messages": [{"role", "content"}]}}` to `/request` and
@@ -250,7 +250,7 @@ The two contracts, read from source rather than the docs, which give neither in 
 - LLM Guard API 0.3.16 (`llm_guard_api/app/app.py`) takes `{"prompt", "scanners_suppress"}` on
   `/scan/prompt`, adds `"output"` on `/scan/output`, and answers `{"is_valid", "scanners"}`.
 
-What ships (`solution/platform/2-ai-plane/llm-guard/manifests/`):
+The manifests are in `solution/platform/2-ai-plane/llm-guard/manifests/`.
 
 - `llm-guard-adapter.yaml`: a standard-library Python script in a ConfigMap, run on the mirrored
   llm-guard image as uid 1000, so the adapter has no image of its own. It scans every message
