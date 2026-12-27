@@ -6,7 +6,7 @@ A hands-on workshop focused on building AI-powered DevOps agents using Anthropic
 By Packt Publishing Limited
 
 Online event
-Thursday, July 23, 2026 • 11:00 AM - 3:00 PM EDT
+Date and hours: recorded as entry `packt-agentic-devops-2026` in the `conference-knowledge` registry, which is kept in `conference-management` (`events/registry.yaml`)
 
 ---
 

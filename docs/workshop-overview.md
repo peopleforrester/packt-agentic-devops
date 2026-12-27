@@ -4,7 +4,7 @@
 A 4-hour hands-on workshop for Packt Publishing.
 
 - **Presenter:** Michael Rishi Forrester
-- **Date:** event state, recorded in `conference-knowledge` as registry entry `packt-agentic-devops-2026`
+- **Date:** event state, recorded as entry `packt-agentic-devops-2026` in the `conference-knowledge` registry, which is kept in `conference-management` (`events/registry.yaml`)
 - **Duration:** 4 hours
 - **Format:** Live virtual, hands-on build-along
 - **Audience size:** Up to 300 attendees
@@ -137,7 +137,7 @@ Michael Forrester helps enterprises run agentic AI in production without getting
 
 ## Logistics
 
-- **Date and time:** recorded in `conference-knowledge` (registry entry `packt-agentic-devops-2026`), the source of truth for event state
+- **Date and time:** recorded in the same registry entry, `packt-agentic-devops-2026`
 - **Duration:** 4 hours
 - **Format:** Live virtual, Packt platform
 - **Recording:** yes, distributed to attendees

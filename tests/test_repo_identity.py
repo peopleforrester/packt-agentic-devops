@@ -7,6 +7,7 @@ import glob
 import os
 import re
 
+import pytest
 from conftest import REPO_ROOT
 
 
@@ -38,6 +39,9 @@ def test_agents_md_names_where_things_live():
     assert "talks/register.md" in section
     assert "abstracts" in section
     assert "conference-knowledge" in section
+    # conference-knowledge's registry file is a pointer to conference-management, which holds the data.
+    assert "conference-management" in section
+    assert "packt-agentic-devops-2026" in section
 
 
 def test_readme_names_the_talk_and_its_sister_repos():
@@ -52,6 +56,53 @@ def test_readme_names_the_talk_and_its_sister_repos():
 
 def test_decisions_log_exists():
     assert _read("decisions.md").startswith("# Decisions")
+
+
+# Event state this repo once carried as a live copy (packt-agentic-devops#39): the workshop's date line,
+# any clock time of an event day, and the predecessor session's speaking record.
+EVENT_STATE = re.compile(
+    r"July 23, 2026|\b\d{1,2}:\d{2} ?[AP]M\b|KCD Texas|third-most-requested", re.IGNORECASE
+)
+
+
+def _live_docs():
+    """Every doc a reader takes as current. docs/reference/ is a dated record and is left out."""
+    paths = glob.glob(os.path.join(REPO_ROOT, "docs", "**", "*.md"), recursive=True)
+    names = [os.path.relpath(path, REPO_ROOT) for path in paths]
+    reference = os.path.join("docs", "reference") + os.sep
+    return ["README.md", "AGENTS.md", "copy-paste-commands.md"] + sorted(
+        name for name in names if not name.startswith(reference)
+    )
+
+
+def test_live_docs_carry_no_copy_of_event_state():
+    docs = _live_docs()
+    assert os.path.join("docs", "packt-event-listing.md") in docs
+    copies = [
+        f"{name}:{number}: {match.group(0)}"
+        for name in docs
+        for number, line in enumerate(_read(name).splitlines(), start=1)
+        for match in EVENT_STATE.finditer(line)
+    ]
+    assert not copies, "event state belongs in the conference registry, not here:\n" + "\n".join(copies)
+
+
+@pytest.mark.parametrize("name", ["workshop-overview.md", "packt-event-listing.md"])
+def test_event_docs_point_at_the_registry_entry(name):
+    text = _read(os.path.join("docs", name))
+    assert "conference-knowledge" in text
+    assert "conference-management" in text
+    assert "packt-agentic-devops-2026" in text
+
+
+@pytest.mark.parametrize("name", ["build-spec.md", "decisions.md"])
+def test_dated_records_mark_the_kcd_build_time_as_unsupported(name):
+    # conference-knowledge#424 found no outside source for the twenty-minute build at KCD Texas.
+    lines = _read(os.path.join("docs", "reference", name)).splitlines()
+    claims = [line for line in lines if "KCD Texas" in line and "20 minutes" in line]
+    assert claims, f"docs/reference/{name} no longer carries the claim; drop it from this test"
+    for line in claims:
+        assert "conference-knowledge#424" in line
 
 
 def test_workshop_overview_points_at_conference_knowledge_for_event_state():

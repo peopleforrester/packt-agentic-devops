@@ -90,7 +90,8 @@ If you are skimming this as a portfolio piece, these are the parts with real dec
 | **Built from** | This repo. The publisher's companion repository, `PacktPublishing/Agentic-DevOps-with-Claude-Code`, is built from it and checked out at [`published/`](published). |
 
 The talk's register entry, abstracts and research index live in `peopleforrester/talks-knowledge`.
-Event state (dates, CFPs, acceptances) lives in `conference-knowledge`.
+Event state (dates, CFPs, acceptances) belongs to `conference-knowledge`, whose registry is kept in
+`conference-management`.
 
 ## Repo map
 
