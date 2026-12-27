@@ -108,3 +108,20 @@ Answer: the comments cited commit 33f9d5c, which was on no GitHub branch, becaus
 Decided by: the coordinator under Michael's standing rules, not by Michael.
 
 What it changes: the comments are escalated again from a run whose branch merges. They cite this file's entry by its heading on staging and name no commit. The #40 comment says only that any re-pin from its work goes to the publisher's `next`.
+
+## Event state: the registry's new holder, two copies the first pass missed, and the KCD Texas answers (issue #39)
+
+Date: 2026-12-27
+
+Question: conference-knowledge closed conference-knowledge#424, the hand-over of this repo's conference material. What do its answers change here, and is any copy left?
+
+Answer:
+
+- **KCD Texas 2026 was delivered**, on 2026-05-15 (settled by Michael on 2026-10-30), so the records that name it as the precedent stand. This replaces "disputed" in the 2026-12-16 entry.
+- **The "third-most-requested submission" and twenty-minute build claims are unsupported.** The first was already gone. The second stays in the two dated records that made it, `docs/reference/decisions.md` (D6) and `docs/reference/build-spec.md`, each now with a note saying so.
+- **The registry is held by conference-management since 2026-12-04.** `events/registry.yaml` in conference-knowledge is a pointer to it. The pointers here still name conference-knowledge as the owner and add where the data is.
+- **Two live copies were missed on 2026-12-16:** the date and hours in `docs/packt-event-listing.md` (last changed at c807471, 2026-09-10; the hours came in at 55b80ef, 2026-06-20) and the event-day clock times in `docs/runbook/preflight-checklist.md` (last changed at 7738925, 2026-06-22). The listing now points at the registry entry, and the checklist counts back from the session start.
+
+Decided by: hecaton's run on #39, from the answers on conference-knowledge#424.
+
+What it changes: `tests/test_repo_identity.py` scans README.md, AGENTS.md, `copy-paste-commands.md` and every file under `docs/` outside `docs/reference/` for the workshop's date line, clock times and the KCD Texas record, where the earlier test read the overview alone.

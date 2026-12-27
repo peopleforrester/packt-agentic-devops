@@ -184,7 +184,7 @@ Kubernetes version: pin to 1.35 or 1.36 (both in standard EKS support through th
 Requirements:
 - Browser-delivered terminal and kubeconfig, zero local setup (same promise as KCD Texas).
 - Up to 300 concurrent environments, provisioned and warm before 11:00 AM EDT, torn down 2 hours after the session closes (session runs 11:00 AM to 3:00 PM EDT, so teardown is approximately 5:00 PM EDT). Environments do not persist for take-home; the repo is the take-home.
-- Each environment is a bare cluster: up, with credentials handed to the attendee, and nothing else. ArgoCD is not installed and the repo is not cloned. The attendee's own agentic CLI, driven by the spec, installs ArgoCD, clones the repo, and builds every phase. Precedent: at KCD Texas the full build took about 20 minutes from a bare cluster.
+- Each environment is a bare cluster: up, with credentials handed to the attendee, and nothing else. ArgoCD is not installed and the repo is not cloned. The attendee's own agentic CLI, driven by the spec, installs ArgoCD, clones the repo, and builds every phase. Precedent: at KCD Texas the full build took about 20 minutes from a bare cluster. (KCD Texas was delivered; no source outside this repo was found for the 20-minute figure, so treat it as unsupported: conference-knowledge#424, December 2026.)
 - Per the doctrine, if attendee environments fail at scale, the workshop proceeds untouched.
 
 ### 6.3 Provisioning platform (resolved: EKS)
