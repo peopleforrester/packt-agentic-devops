@@ -1,0 +1,167 @@
+From d07c5fa836bead5c8f1563ef5a5d9d16ec57e5c2 Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Sun, 27 Dec 2026 18:05:39 -0500
+Subject: [PATCH] Correct the demo agent's runtime to Python at kagent v0.9.9
+
+The kagent Application, the prompt library and AGENTS.md said the demo
+agent is a Go binary. That is true from kagent v0.10.0, whose Agent CRD
+defaults spec.declarative.runtime to go. This repository pins v0.9.9,
+whose CRD and controller default it to python, and platform-helper sets
+no runtime, so the agent runs the kagent-dev/kagent/app image.
+
+The inject-python annotation still does nothing, for two reasons that do
+not depend on the language. The controller copies the Agent's annotations
+onto the Deployment's metadata but not onto its pod template, where the
+OTel Operator reads them, and no Instrumentation resource exists. The
+same sentences said the Deployment gets no annotations, which the v0.9.9
+source contradicts, so they now name the pod template.
+
+tests/test_agent_runtime.py reads the default from the vendored CRD and
+fails if a document names the other runtime, so a re-pin that changes the
+default also changes the text.
+---
+ AGENTS.md                                     | 10 +--
+ prompts/prompt-library.md                     |  7 +-
+ .../2-ai-plane/kagent/application.yaml        | 13 ++--
+ tests/test_agent_runtime.py                   | 66 +++++++++++++++++++
+ 4 files changed, 84 insertions(+), 12 deletions(-)
+ create mode 100644 tests/test_agent_runtime.py
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3a7a52e..54dc178 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -144,10 +144,12 @@ Afterwards, `./provision/push-to-cluster.sh` sends each commit to the cluster. T
+   the release name; `spec.selector` is immutable, so naming both `agentgateway` fails permanently
+   while ArgoCD reports the sync succeeded. It is `agentgateway-proxy`.
+ - Agent tracing is **off** by default in the kagent chart. `otel.tracing.enabled` is the switch that
+-  works. The `instrumentation.opentelemetry.io/inject-python` annotation does not: the agent is a Go
+-  binary, kagent does not copy Agent annotations onto the Deployment it generates, and no
+-  `Instrumentation` resource exists. The annotation stays because a policy requires it; it is not
+-  what produces the traces.
++  works. The `instrumentation.opentelemetry.io/inject-python` annotation does not: kagent copies
++  Agent annotations onto the Deployment it generates but not onto the pod template, where the OTel
++  Operator would read them, and no `Instrumentation` resource exists. The annotation stays because a
++  policy requires it; it is not what produces the traces.
++- The demo agent runs kagent's Python image. The v0.9.9 Agent CRD defaults
++  `spec.declarative.runtime` to `python`, and `platform-helper` does not set it.
+ - OTel GenAI spans are named for their **operation and target** (`invoke_agent platform_helper`,
+   `execute_tool echo`, `generate_content qwen3-1.7b`), with `gen_ai.*` in the **attributes**. Do not
+   match spans by a `gen_ai.*` name; nothing is named that way.
+diff --git a/prompts/prompt-library.md b/prompts/prompt-library.md
+index 9e91268..d3a70a6 100644
+--- a/prompts/prompt-library.md
++++ b/prompts/prompt-library.md
+@@ -194,9 +194,10 @@ described as current but unstable, because the conventions are Development grade
+ kagent chart. Or the agent searches for spans named `gen_ai.*` and finds none.
+ 
+ **What to do:** `otel.tracing.enabled` is the switch that works. The annotation that looks like it
+-should enable tracing does not, because the agent is a Go binary and no `Instrumentation` resource
+-exists. Spans are named for their operation and target, like `invoke_agent platform_helper` and
+-`execute_tool echo`, with `gen_ai.*` in the attributes. Nothing is named `gen_ai.*`.
++should enable tracing does not, because kagent never puts it on the agent's pod and no
++`Instrumentation` resource exists. Spans are named for their operation and target, like
++`invoke_agent platform_helper` and `execute_tool echo`, with `gen_ai.*` in the attributes. Nothing
++is named `gen_ai.*`.
+ 
+ ---
+ 
+diff --git a/solution/platform/2-ai-plane/kagent/application.yaml b/solution/platform/2-ai-plane/kagent/application.yaml
+index d0ba43c..7406823 100644
+--- a/solution/platform/2-ai-plane/kagent/application.yaml
++++ b/solution/platform/2-ai-plane/kagent/application.yaml
+@@ -46,11 +46,14 @@ spec:
+         # OTEL_TRACING_ENABLED=false and OTEL_LOGGING_ENABLED=false, which are the chart defaults.
+         #
+         # The repo was relying on `instrumentation.opentelemetry.io/inject-python` on the Agent CR
+-        # instead, and that annotation cannot work here on three separate counts. The agent runs
+-        # ghcr.io/kagent-dev/kagent/golang-adk, a Go binary, so the Python instrumentation would
+-        # not attach to it. The kagent controller does not copy the Agent CR's annotations onto the
+-        # Deployment it generates, so the OTel Operator never sees it. And no Instrumentation
+-        # resource exists in the cluster for the operator to act on even if it did.
++        # instead, and that annotation cannot work here on two separate counts. The kagent controller
++        # copies the Agent CR's annotations onto the metadata of the Deployment it generates but not
++        # onto the pod template, and the OTel Operator reads them from the pod or its namespace. And
++        # no Instrumentation resource exists in the cluster for the operator to act on even if it did.
++        #
++        # The annotation's language does match the agent. The v0.9.9 Agent CRD defaults
++        # spec.declarative.runtime to python and platform-helper does not set it, so the agent runs
++        # the Python image, ghcr.io/kagent-dev/kagent/app.
+         #
+         # kagent exports natively, so this is the path that works. The annotation stays because a
+         # Kyverno policy requires it, but it is not what produces the traces.
+diff --git a/tests/test_agent_runtime.py b/tests/test_agent_runtime.py
+new file mode 100644
+index 0000000..3cc9511
+--- /dev/null
++++ b/tests/test_agent_runtime.py
+@@ -0,0 +1,66 @@
++# ABOUTME: Holds what this repository says about the demo agent's runtime to the runtime the
++# ABOUTME: vendored kagent Agent CRD gives it, because that default changes between releases.
++import glob
++import os
++import re
++import subprocess
++import tarfile
++
++import yaml
++
++from conftest import REPO_ROOT
++
++AGENT_MANIFEST = "solution/platform/2-ai-plane/demo-agent/manifests/demo-agent.yaml"
++KAGENT_APPLICATION = "solution/platform/2-ai-plane/kagent/application.yaml"
++
++# The image the kagent controller picks for each runtime, from getRuntimeImageRepository in
++# go/core/internal/controller/translator/agent/deployments.go at v0.9.9.
++RUNTIME_IMAGES = {
++    "python": "ghcr.io/kagent-dev/kagent/app",
++    "go": "ghcr.io/kagent-dev/kagent/golang-adk",
++}
++# \s+ because the prose wraps.
++RUNTIME_CLAIMS = {
++    "python": re.compile(r"\bkagent/app\b|\bkagent's\s+Python\s+image\b"),
++    "go": re.compile(r"\bgolang-adk\b|\ba\s+Go\s+binary\b|\bkagent's\s+Go\s+image\b"),
++}
++
++
++def _declarative_schema():
++    """The spec.declarative schema of Agent v1alpha2 in the vendored CRD chart."""
++    charts = glob.glob(os.path.join(REPO_ROOT, "charts-vendor", "kagent-crds-*.tgz"))
++    assert len(charts) == 1, f"expected one vendored kagent-crds chart, found {charts}"
++    with tarfile.open(charts[0]) as tar:
++        crd = yaml.safe_load(tar.extractfile("kagent-crds/templates/kagent.dev_agents.yaml").read())
++    version = next(v for v in crd["spec"]["versions"] if v["name"] == "v1alpha2")
++    spec = version["schema"]["openAPIV3Schema"]["properties"]["spec"]
++    return spec["properties"]["declarative"]
++
++
++def _demo_agent_runtime():
++    with open(os.path.join(REPO_ROOT, AGENT_MANIFEST)) as handle:
++        agent = next(d for d in yaml.safe_load_all(handle) if d and d["kind"] == "Agent")
++    default = _declarative_schema()["properties"]["runtime"]["default"]
++    return agent["spec"]["declarative"].get("runtime", default)
++
++
++def test_the_kagent_manifest_names_the_image_the_agent_runs():
++    with open(os.path.join(REPO_ROOT, KAGENT_APPLICATION)) as handle:
++        text = handle.read()
++    image = RUNTIME_IMAGES[_demo_agent_runtime()]
++    assert image in text, f"{KAGENT_APPLICATION} should say the demo agent runs {image}"
++
++
++def test_nothing_claims_the_other_runtime():
++    runtime = _demo_agent_runtime()
++    wrong = RUNTIME_CLAIMS["go" if runtime == "python" else "python"]
++    listing = subprocess.run(
++        ["git", "ls-files", "-z", "*.md", "*.yaml"], cwd=REPO_ROOT, capture_output=True, check=True
++    ).stdout.decode()
++    claims = {}
++    for name in filter(None, listing.split("\0")):
++        with open(os.path.join(REPO_ROOT, name), encoding="utf-8") as handle:
++            match = wrong.search(handle.read())
++        if match:
++            claims[name] = match.group(0)
++    assert not claims, f"the demo agent's runtime is {runtime}, but these say otherwise: {claims}"
+-- 
+2.47.3
+
