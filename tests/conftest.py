@@ -24,8 +24,15 @@ def _run(args, timeout=60):
 
 
 def needs_cluster():
+    # Fails, never skips: a phase gate run with no cluster must not exit 0. The Test command keeps
+    # these files out of collection instead (scripts/run-tests.sh).
     if not KUBECONFIG_FILE:
-        pytest.skip("KUBECONFIG_FILE not set; cluster tests skipped")
+        pytest.fail(
+            "KUBECONFIG_FILE is not set. The phase gate tests need a live cluster: run them with "
+            "scripts/run-e2e-tests.sh after setting KUBECONFIG_FILE and EXPECTED_CONTEXT "
+            "(tests/README.md). The cluster-free suite is bash scripts/run-tests.sh.",
+            pytrace=False,
+        )
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -43,7 +50,7 @@ def _guard_context():
 
 
 def kubectl(*args, check=True, timeout=60):
-    """Run kubectl bound to the explicit kubeconfig. Skips if none is set."""
+    """Run kubectl bound to the explicit kubeconfig. Fails if none is set."""
     needs_cluster()
     res = _run(["kubectl", "--kubeconfig", KUBECONFIG_FILE, *args], timeout=timeout)
     if check and res.returncode != 0:

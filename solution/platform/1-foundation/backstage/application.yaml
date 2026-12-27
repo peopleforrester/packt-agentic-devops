@@ -44,6 +44,12 @@ spec:
             - "app-config.production.yaml"
           # Static in-cluster values the production config references by env.
           extraEnvVars:
+            # The scaffolder backend refuses every task on Node 20 or newer unless Node starts
+            # with --no-node-snapshot. The image's start command carried it, but the chart's
+            # `node packages/backend` replaces that command, so the flag goes in through the env.
+            # Without it Backstage still reads Synced and Healthy; only a template run fails.
+            - name: NODE_OPTIONS
+              value: --no-node-snapshot
             - name: GITEA_HOST
               value: gitea-http.gitea.svc:3000
             - name: BACKSTAGE_BASE_URL

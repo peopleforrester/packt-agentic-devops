@@ -10,6 +10,7 @@ testpaths = [
     "tests",
     "scripts/test_probes.py",
     "scripts/test_check_components.py",
+    "scripts/test_guard_verdict.py",
 ]
 # Belt and braces alongside testpaths: an explicitly named path still recurses, so a future
 # `pytest scripts/` would otherwise walk back into the distribution app.

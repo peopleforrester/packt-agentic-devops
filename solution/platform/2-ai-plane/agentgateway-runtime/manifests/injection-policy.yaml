@@ -16,6 +16,11 @@
 # here shows that prompts on this path are scanned. What agentgateway does with a webhook it cannot
 # resolve has not been checked on a cluster.
 #
+# On a detection the adapter rejects with a 4xx and a body carrying LLM Guard's scanner result,
+# which names the scanner (`PromptInjection`); agentgateway hands both to the client unchanged.
+# That name is how the Phase 5 gate and the smoke test tell LLM Guard's verdict apart from
+# agentgateway's own FailClosed 503, a 404 or a model error (scripts/guard_verdict.py).
+#
 # failureMode FailClosed is deliberate. If the scanner is unreachable, prompts are refused rather
 # than passed unscanned: a guardrail that fails open is one an attacker only has to knock over.
 #

@@ -39,3 +39,136 @@ Superseded for bios, recorded 2026-12-27: Michael said on 2026-12-01 that no bio
 Decided by: hecaton's run on #63, under the issue's own instruction.
 
 What it changes: `tests/test_bio_ordering.py` fails if any Markdown doc outside the rule's own records names Agentic Covenants before the role or the MCP work, opens a paragraph with it or with governance, or if the AGENTS.md section goes missing.
+
+## The published ClusterIssuer drops its email (issue #78)
+
+Date: 2026-12-16
+
+Question: the publisher's `letsencrypt-staging` ClusterIssuer carries an address on the reserved example domain, which Let's Encrypt refuses, so cert-manager-issuers stays Degraded. The publisher's `tests/test_no_leaked_context.py` refuses any tracked address that is not an example address, so a real address cannot go there. What should the published issuer carry?
+
+Answer: no email. cert-manager's ACME `email` field is optional, and the cluster run's Gitea fix (33a19fb) dropped it and the issuer registered. This repo's own issuer keeps its workshop address, which is a real domain and registers; only the publisher's copy changes. `tests/test_cert_manager_issuers.py`, in both trees, refuses a reserved or placeholder address and accepts none.
+
+Decided by: hecaton's run on #78, following the fix the issue names.
+
+What it changes: `publisher-patches/cluster-run-phase-7-and-8-defects.patch` drops the field on the publisher's main. Pushing that patch stays the review session's act.
+
+## The gateway samples every request so its access logs link to a trace (issue #84)
+
+Date: 2026-12-16
+
+Question: chapter 6 says a gateway access-log line in Loki joins to a Tempo trace. Configuring the Grafana link alone would not make that true, because agentgateway v1.5.0 stamps a trace ID on an access-log record only when it samples the request, and with no tracing policy it samples only requests that arrive with a traceparent. The demo agent's model client (kagent v0.10.0 golang-adk) sends none. Should the platform start a gateway trace per request, or should the chapter stop claiming the join?
+
+Answer: start a trace per request. `gateway-audit-log` gains a `frontend.tracing` block with `randomSampling: "true"`, exporting spans to the collector, whose traces pipeline already reaches Tempo. Grafana's Loki datasource links the `trace_id` structured metadata key to Tempo and the Tempo datasource links back with a query on that key. Full sampling suits a workshop cluster that carries a handful of requests; a production gateway would lower it.
+
+Decided by: hecaton's run on #84, from the agentgateway, kagent, Loki and Grafana sources at the pinned versions; the issue allows either outcome.
+
+What it changes: `tests/test_grafana_trace_links.py` holds the chain from the policy through the collector to both datasources. The link is not yet seen on a live cluster.
+
+## The build spec is a dated record, so its stale vLLM flags get a note, not a rewrite (issue #88)
+
+Date: 2026-12-16
+
+Question: `docs/reference/build-spec.md` still tells a reader to serve vLLM with `--device cpu`, a KV cache of 8 to 16, and `SYS_NICE` for seccomp thread binding. The v0.23 manifest rejects `--device`, runs a cache of 2 with a 16Gi limit, and keeps `SYS_NICE` for `get_mempolicy`. Is the build spec a live spec to correct, or a historical record to annotate?
+
+Answer: a historical record. `docs/reference/README.md` already presents the reference files as dated, to be read for why a choice was made and not for what to install, and `spec/WORKSHOP-SPEC.md` names itself as the spec an agent runs. The paragraph stays as written and gains a note that the InferenceService manifest supersedes it, stating the three differences.
+
+Decided by: hecaton's run on #88; the issue allows either outcome.
+
+What it changes: `tests/test_build_spec_vllm_note.py` fails if the paragraph loses the note or the note stops pointing at a real manifest. `spec/phases/phase-6-model-serving.md`, which is live, still names `--device cpu` and is left for its own issue.
+
+## Event state moves to conference-knowledge (issue #39)
+
+Date: 2026-12-16
+
+Question: conference-knowledge is the source of truth for conference information (event dates, the speaking record, CFPs, travel). Which copies of that does this repo hold, and what happens to each?
+
+Answer: `docs/workshop-overview.md` carried the workshop's date and start time twice, and a speaking-record claim about the predecessor session (KCD Texas, 15 May 2026, "third-most-requested submission", most attendees with a working Backstage IDP in twenty minutes). Those are replaced with pointers to conference-knowledge, whose registry entry for this workshop is `packt-agentic-devops-2026`. talks-knowledge's record of that registry reads the KCD Texas delivery as disputed, so the overview no longer asserts it. Left as they are, because they are dated history rather than live event state: the README "Talk record" delivery date (the talk-repo standard of #44 asks for it), the dated architecture log `docs/reference/decisions.md` and the original `docs/reference/build-spec.md` (both name KCD Texas as a precedent), and the credential app's provenance note in `scripts/provision/distribution/`. Every one of these is listed in the `agent-task` issue filed on conference-knowledge so its owner can reconcile them.
+
+Decided by: hecaton's run on #39, following the issue's instruction to replace a copy with a pointer.
+
+What it changes: `tests/test_repo_identity.py` fails if the overview carries the date, the start time or the KCD Texas record again, or stops pointing at conference-knowledge.
+## The publisher's main keeps the printed pins; re-pins go on next (issue #69)
+
+Date: 2026-12-16
+
+Question: Michael decided on 2026-10-25 (question 420, recorded in packt-b41697 `decisions.md` at 2026-10-25T13:00) that the publisher repository's `main` is the book's ref and keeps the pins the chapters print, with re-pins on a separate branch. What does carrying that out settle here?
+
+Answer: the separate branch is named `next`, the issue's own example. "The printed pins" are the pins at the publisher's tag `v1.0.0` (the same commit as `chapter-10`), and its `main` at `1131e55` still carries them: `git diff v1.0.0 origin/main -- components.yaml versions.lock.md charts-vendor` is empty. The freeze is enforced, not only written down: `tests/test_printed_pins.py` in the publisher's repository holds `components.yaml` and the vendored tarball list to a record taken from `v1.0.0`, and `next` deletes it in its first commit. A fix that moves a version toward what the book prints, such as the `curlimages/curl:8.12.1` mirror in #65, still belongs on `main`. The policy applies to the publisher's `main` only: `main` here stays maintained, because the book does not point at this repository.
+
+Decided by: hecaton's run on #69, under Michael's decision above. The README wording is public prose in the publisher's repository and goes to Michael before it is pushed.
+
+What it changes: `publisher-patches/main-keeps-the-printed-pins.patch` carries the change until it is pushed. Work here that re-pins (#40, the monthly drift reports #38, #72 and #79, and the 1.35 floor #52 already raised here) reaches the publisher's `next`, never its `main`.
+
+## question 3889: the wording for the publisher's main as the book's ref (issue #69)
+
+Date: 2026-12-16
+
+Question: do the README, `versions.lock.md` and `docs/version-maintenance.md` texts in `publisher-patches/main-keeps-the-printed-pins.patch` go to the publisher's repository as written?
+
+Answer: approve the wording as written.
+
+Decided by: hecaton's research under Michael's standing rules, not by Michael. Its sources were packt-b41697 `decisions.md` (question 420 of 2026-10-25, and question 414), the publication rules in hecaton's `config/publication.yaml`, and the publisher's tags and `main` read on 2026-12-16.
+
+What it changes: the patch stands as written. Runs never push to the publisher's repository, so a person with push access applies it, reads the final text, pushes `main`, creates `next` from it and removes the two printed-pins test files there. The sha then goes on packt-b41697#54.
+
+## question 3892: the issue comments that point re-pin work at next (issue #69)
+
+Date: 2026-12-16
+
+Question: run 55144 asked a higher tier to post comments on #38, #40, #52, #65, #72 and #79 saying their re-pins reach the publisher's `next` and never its `main`. Why did the tier refuse them?
+
+Answer: the comments cited commit 33f9d5c, which was on no GitHub branch, because the run's branch had not merged. The #40 comment also said that issue raises the pinned set to 34, while the #40 run declined that raise under D2.
+
+Decided by: the coordinator under Michael's standing rules, not by Michael.
+
+What it changes: the comments are escalated again from a run whose branch merges. They cite this file's entry by its heading on staging and name no commit. The #40 comment says only that any re-pin from its work goes to the publisher's `next`.
+
+## Event state: the registry's new holder, two copies the first pass missed, and the KCD Texas answers (issue #39)
+
+Date: 2026-12-27
+
+Question: conference-knowledge closed conference-knowledge#424, the hand-over of this repo's conference material. What do its answers change here, and is any copy left?
+
+Answer:
+
+- **KCD Texas 2026 was delivered**, on 2026-05-15 (settled by Michael on 2026-10-30), so the records that name it as the precedent stand. This replaces "disputed" in the 2026-12-16 entry.
+- **The "third-most-requested submission" and twenty-minute build claims are unsupported.** The first was already gone. The second stays in the two dated records that made it, `docs/reference/decisions.md` (D6) and `docs/reference/build-spec.md`, each now with a note saying so.
+- **The registry is held by conference-management since 2026-12-04.** `events/registry.yaml` in conference-knowledge is a pointer to it. The pointers here still name conference-knowledge as the owner and add where the data is.
+- **Two live copies were missed on 2026-12-16:** the date and hours in `docs/packt-event-listing.md` (last changed at c807471, 2026-09-10; the hours came in at 55b80ef, 2026-06-20) and the event-day clock times in `docs/runbook/preflight-checklist.md` (last changed at 7738925, 2026-06-22). The listing now points at the registry entry, and the checklist counts back from the session start.
+
+Decided by: hecaton's run on #39, from the answers on conference-knowledge#424.
+
+What it changes: `tests/test_repo_identity.py` scans README.md, AGENTS.md, `copy-paste-commands.md` and every file under `docs/` outside `docs/reference/` for the workshop's date line, clock times and the KCD Texas record, where the earlier test read the overview alone.
+
+## The instructor bios carry the Neo4j title of record (issue #37)
+
+Date: 2026-12-27
+
+Question: issue #37, filed 2026-09-28, asks the bios in `docs/packt-event-listing.md` and `docs/workshop-overview.md` to say "AI Workforce Transformation Lead at Accenture LearnVantage". Which title goes in today?
+
+Answer: "AI Startup Advisor, Neo4j Startup Program". The issue names mrf-knowledge as the source of the title. Its record, `bio/michael-forrester-bio-and-availability.md`, changed on 2026-11-01 (mrf-knowledge#184). Since then the Accenture titles are history, used for nothing written after that date and never given as current. The issue wants these bios right in case the listing or overview is reused, and the record says a text reused for anything new takes the Neo4j title. The Accenture work stays in both bios as past work, in the record's own wording of 2026-12-17.
+
+Left as they are: "Thirty years", which the issue puts out of scope, and the Agentic Covenants sentences, which belong to #63. The rest of each bio is older than the site bio of 2026-12-18, the text the record gives for a new event.
+
+Decided by: hecaton's run on #37, under Michael's title of 2026-11-01.
+
+What it changes: `tests/test_repo_identity.py` fails if either bio loses the title of record, or if `README.md` or a file under `docs/` carries a wrong or retired title. A later change of title is made in the test and both bios together.
+
+## The next Packt proposal with Rachita Shukla was drafted, sent and signed in talks-knowledge (issue #74)
+
+Date: 2026-12-16
+
+Question: issue #74, filed 2026-11-12, asks for the next Packt proposal to Rachita Shukla from the thread "January instead of December, and three workshop ideas", and for its talk-management steps. Does this repo still owe a draft?
+
+Answer: no. The proposal and every later step were done in talks-knowledge, which owns the talks, and in the other repos named below. Read from talks-knowledge `main` `b9c2f8c` on 2026-12-16:
+
+- Rachita's reply of 2026-11-04 in that thread picked AI Evals Hands-On as a two-hour January 2027 session (`workshops/2026-11-05_ai-evals-workshop-research-and-outline.md`).
+- On 2026-12-01 Michael put a Claude for Infrastructure workshop in its place (`workshops/2026-12-01_claude-for-infrastructure-research.md`).
+- The proposal is `workshops/2026-12-02_packt-infra-workshop-proposal.md`. Michael sent it in the same thread on 2026-12-02.
+- Rachita answered its six terms on 2026-12-03 and proposed Thursday 28 January 2027 at 9 am Eastern. `workshops/2026-12-04_packt-infra-workshop-terms-answer.md` reconciles her answer. Michael accepted on 2026-12-04 and agreed Packt's title on 2026-12-05.
+- `workshops/2026-12-05_packt-infra-agreement-review.md` reviews the agreement. Michael signed it on Signable on 2026-12-07.
+- The talk-management steps are done. The register row is `claude-code-infrastructure-automation` in `talks/register.md`. The conference-management registry entry is `packt-claude-code-infrastructure-2027`, status `committed`, and conference-management#239 asks it to record the signature. The workshop repo is `peopleforrester/claude-code-infrastructure-automation-talk`. The campaign is mrf-engagement-orchestrator#582. The personal calendar holds 28 January, 9 to 11 am Eastern.
+
+Decided by: hecaton's run on #74, from the records above. Nothing was sent and no talk record was copied into this repo.
+
+What it changes: nothing in this repo. The workshop is built in `claude-code-infrastructure-automation-talk`, not here.

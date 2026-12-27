@@ -5,9 +5,9 @@
 # AGENTS.md declares no E2E command: the gate host has no cluster, so these run by hand (see
 # decisions.md, question 552).
 #
-# Without KUBECONFIG_FILE every cluster-bound test skips itself and pytest exits 0, so a run with no
-# cluster would report the phase gates as passed. tests/conftest.py aborts when the current context
-# does not contain EXPECTED_CONTEXT, which is why both must be set.
+# Without KUBECONFIG_FILE every cluster-bound test fails, so this checks up front and says why once
+# instead of once per test. tests/conftest.py aborts when the current context does not contain
+# EXPECTED_CONTEXT, which is why both must be set.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -107,6 +107,32 @@ def test_entrypoint_keeps_credentials_out_of_the_git_remote():
     )
 
 
+def test_vtt_runtime_scripts_write_nothing_under_a_system_tempdir():
+    # Every repo keeps temp files out of the system tempdir (llm-coding-workflow PRD 526). Inside
+    # the VTT the service logs and the status sidecar's kubeconfig belong under the student's home,
+    # which the image owns, so a reader finds them in one place. A line that must name the system
+    # tempdir carries a `tmp-ok: <reason>` comment.
+    status_loop = os.path.join(VTT_DIR, "web", "status-loop.sh")
+    offenders = []
+    for path in (ENTRYPOINT, status_loop):
+        for number, line in enumerate(_code(path).splitlines(), 1):
+            if "tmp-ok:" in line:
+                continue
+            if re.search(r"(?<![\w.$}])/(tmp|var/tmp|dev/shm)\b", line):
+                offenders.append(f"{os.path.relpath(path, REPO_ROOT)}: {line.strip()}")
+    assert not offenders, f"these lines write under a system tempdir: {offenders}"
+
+
+def test_entrypoint_creates_the_service_log_directory_before_redirecting_into_it():
+    # A redirect into a directory that does not exist fails the service launch, not just its log.
+    body = _code(ENTRYPOINT)
+    created = body.index('mkdir -p "$LOG_DIR"')
+    first_log = body.index('>"$LOG_DIR/')
+    assert created < first_log
+    for service in ("code-server", "jupyter", "tutor", "tutor-watch"):
+        assert f'>"$LOG_DIR/{service}.log" 2>&1 &' in body, f"{service} log is not under $LOG_DIR"
+
+
 def test_dockerfile_baked_clone_tracks_main():
     # main is what ArgoCD reconciles; the fallback clone must not strand a student on staging.
     assert "--branch main" in _read(DOCKERFILE)

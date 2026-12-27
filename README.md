@@ -90,7 +90,8 @@ If you are skimming this as a portfolio piece, these are the parts with real dec
 | **Built from** | This repo. The publisher's companion repository, `PacktPublishing/Agentic-DevOps-with-Claude-Code`, is built from it and checked out at [`published/`](published). |
 
 The talk's register entry, abstracts and research index live in `peopleforrester/talks-knowledge`.
-Event state (dates, CFPs, acceptances) lives in `conference-knowledge`.
+Event state (dates, CFPs, acceptances) belongs to `conference-knowledge`, whose registry is kept in
+`conference-management`.
 
 ## Repo map
 
@@ -118,8 +119,8 @@ You need an EKS cluster, an agentic CLI on your own plan, and the prerequisites 
 [`spec/WORKSHOP-SPEC.md`](spec/WORKSHOP-SPEC.md) and let it build, one phase at a time.
 
 Each phase has a test that tells you whether it actually landed, in [`tests/`](tests), named for the
-phase it gates. Run `pytest` for the checks that need no cluster; set `KUBECONFIG_FILE` and
-`EXPECTED_CONTEXT` for the ones that do. Those two variables are deliberate: nothing here reads your
+phase it gates. Run `bash scripts/run-tests.sh` for the checks that need no cluster; set
+`KUBECONFIG_FILE` and `EXPECTED_CONTEXT` and run `bash scripts/run-e2e-tests.sh` for the ones that do. Those two variables are deliberate: nothing here reads your
 default kubeconfig, so a test cannot touch a cluster you did not name.
 
 If a phase breaks, or you would rather jump straight to a later one,

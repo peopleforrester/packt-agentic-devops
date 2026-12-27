@@ -1,0 +1,395 @@
+From 1d5201cbedebc4c22428b98a780954a5e32df643 Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Wed, 16 Dec 2026 13:13:06 -0500
+Subject: [PATCH] Keep main at the versions the book prints and re-pin on next
+
+The book gives this repository's address with no branch or tag, so readers
+land on main, and a printed command that names a version expects main to
+carry it. main now keeps the printed pins: the README's ref table, the lock
+file's preamble and the version-maintenance policy say so, and the per-minor,
+monthly and quarterly re-pins move to the branch next. v1.0.0 stays the end
+of Chapter 10 as printed, before any fix.
+
+tests/test_printed_pins.py holds components.yaml and charts-vendor/ to the
+versions at v1.0.0, recorded in tests/printed-pins.yaml, so a re-pin on main
+fails CI. next deletes both files in its first commit.
+---
+ README.md                   |  12 ++--
+ docs/version-maintenance.md |  45 +++++++++---
+ tests/printed-pins.yaml     | 134 ++++++++++++++++++++++++++++++++++++
+ tests/test_printed_pins.py  |  86 +++++++++++++++++++++++
+ versions.lock.md            |  15 ++--
+ 5 files changed, 271 insertions(+), 21 deletions(-)
+ create mode 100644 tests/printed-pins.yaml
+ create mode 100644 tests/test_printed_pins.py
+
+diff --git a/README.md b/README.md
+index 9c0fa49..41398d4 100644
+--- a/README.md
++++ b/README.md
+@@ -130,16 +130,18 @@ applied in order, so you can jump in at the foundation, the AI plane or the self
+ 
+ | | |
+ |---|---|
+-| **Tag [`v1.0.0`](../../releases/tag/v1.0.0)** | Reproduces the build exactly as delivered on 23 July 2026. Frozen; never re-pinned. |
+-| **`main`** | Maintained. Versions move on the cadence in [`docs/version-maintenance.md`](docs/version-maintenance.md), so it installs against a current cluster. |
++| **`main`** | Matches the printed book. Its component pins are the versions the chapters print, and they do not move. Fixes that make the repository agree with the book land here. |
++| **Tag [`v1.0.0`](../../releases/tag/v1.0.0)** | The repository at the end of Chapter 10 as it went to print, before any of those fixes. Same pins as `main`. It never moves. |
++| **Branch [`next`](../../tree/next)** | Re-pinned to current releases on the cadence in [`docs/version-maintenance.md`](docs/version-maintenance.md), for a cluster newer than the book's. Its versions differ from the ones printed. |
+ 
+-The pins in `versions.lock.md` were frozen for a four-hour live event, which is the right policy for
+-a live event and the wrong one for a repo people run for years. So the freeze belongs to the tag and
+-`main` is maintained.
++If you are reading the book, use `main`. A printed command names a printed version, so the
++repository the book points at has to keep that version. Keeping up with upstream releases happens on
++`next`, and nothing on `next` is merged back into `main`.
+ 
+ **Kubernetes 1.34 or newer.** The Phase 0 gate asserts a floor rather than an allow-list of exact
+ minors, so a newer cluster is fine; that gate broke every reader on the day 1.37 shipped, and
+ [`tests/test_version_gate.py`](tests/test_version_gate.py) now fails the build if anyone reverts it.
++The floor on `main` stays where the book left it; `next` raises it as each minor reaches end of life.
+ 
+ ## Honest framing
+ 
+diff --git a/docs/version-maintenance.md b/docs/version-maintenance.md
+index 500ad77..40adc71 100644
+--- a/docs/version-maintenance.md
++++ b/docs/version-maintenance.md
+@@ -3,20 +3,45 @@
+ 
+ # Version maintenance
+ 
+-This repo has two audiences with opposite needs, so it has two policies.
++This repo has two audiences with opposite needs, so it has two policies, on two branches.
+ 
+ | Where | Policy | For |
+ |---|---|---|
+-| Tag `v1.0.0` | Frozen. Never re-pinned. | Reproducing the 23 July 2026 build exactly as delivered |
+-| `main` | Maintained on the cadence below | Installing against a current cluster |
++| `main` | Frozen at the versions the book prints. Fixes land; re-pins do not. | Readers of the book |
++| Tag `v1.0.0` | Never moved. The end of Chapter 10 as it went to print, before any fix. | Comparing against the printed state |
++| Branch `next` | Maintained on the cadence below | Installing against a current cluster |
+ 
+-The freeze in `versions.lock.md` was written for a four-hour live event, where a version moving
+-under you mid-build is the worst thing that can happen. It was never meant to govern a repo people
+-read for years. Confusing the two is how a companion repo rots into something that no longer
+-installs.
++The book gives this repository's address with no branch or tag, so a reader lands on `main`, and
++every printed command that names a version expects `main` to carry it. A companion repo that
++re-pins its default branch drifts away from the page it accompanies. One that never re-pins
++anything rots into something that no longer installs. Two branches serve both.
++
++## What `main` may change
++
++On `main`, nothing in `components.yaml`, `versions.lock.md` or `charts-vendor/` moves away from the
++versions the chapters print. [`tests/test_printed_pins.py`](../tests/test_printed_pins.py) holds
++`components.yaml` and the vendored tarballs to the record in
++[`tests/printed-pins.yaml`](../tests/printed-pins.yaml), and the existing lock and vendor tests tie
++`versions.lock.md` and each tarball to `components.yaml`, so a re-pin on `main` fails CI.
++
++A fix may land on `main`: a manifest, a test, a script or a doc that makes the repository do what
++the book says. A fix that moves a version **toward** what the book prints, such as an image tag a
++printed command uses, also belongs on `main`. A fix that needs a version the book does not print
++belongs on `next`.
++
++## How `next` is kept
++
++`next` starts from `main`. Its first commit deletes `tests/test_printed_pins.py` and
++`tests/printed-pins.yaml`, since moving those pins is the branch's job. After that:
++
++- Every re-pin below lands on `next`, never on `main`.
++- Fixes that land on `main` are merged into `next`. Nothing merges from `next` into `main`.
++- Where a fix on `main` conflicts with a re-pin on `next`, `next` adapts the fix to its versions.
+ 
+ ## Cadence
+ 
++Everything in this section happens on `next`.
++
+ Anchored to the **Kubernetes release train**, not the calendar: roughly three minors a year, about
+ 15 weeks apart, each supported for about 14 months under the N-2 policy. Tying maintenance to the
+ thing that actually forces our hand beats picking arbitrary dates.
+@@ -80,7 +105,9 @@ Two standing checks:
+ 
+ `scripts/version_sweep.py` compares every pin against upstream: Helm index files for charts, the
+ GitHub releases API for the rest, pre-releases excluded. `.github/workflows/version-sweep.yml` runs
+-it on the 1st of each month and opens an issue with the table.
++it on the 1st of each month and opens an issue with the table. The workflow runs on `main`, so the
++table measures drift from the printed versions; read it against `next`'s `components.yaml` to see
++what is still to move there.
+ 
+ It **does not fail on drift**, on purpose. This platform pins deliberately and holds two pins for
+ measured reasons, so a job that went red every month would be ignored within two months and then
+@@ -90,7 +117,7 @@ Held pins are reported separately with their reason attached, and that includes
+ upstream release at all: llm-guard is archived, so the releases API returns nothing, and letting it
+ fall into an "unresolved" bucket would bury the note that matters most about it.
+ 
+-## After a pin moves, regenerate the lock
++## After a pin moves on `next`, regenerate the lock
+ 
+ `components.yaml` is the source of truth; `versions.lock.md` is the human lookup, and Chapter 2
+ tells readers to keep the two in step. Editing a pin and stopping there breaks that in the one
+diff --git a/tests/printed-pins.yaml b/tests/printed-pins.yaml
+new file mode 100644
+index 0000000..0b56541
+--- /dev/null
++++ b/tests/printed-pins.yaml
+@@ -0,0 +1,134 @@
++# ABOUTME: The component versions the book prints, taken from tag v1.0.0, the end of Chapter 10.
++# ABOUTME: tests/test_printed_pins.py holds main to it; the branch next deletes both files.
++#
++# Do not edit this to make the test pass. A version the book does not print belongs on next.
++
++components:
++  backstage:
++    chart_version: "2.8.2"
++    app_version: "1.51.2"
++    bundled:
++      backstage-techdocs: "1.51.2"
++      backstage-software-catalog: "1.51.2"
++      backstage-scaffolder: "1.51.2"
++      backstage-github-oauth: "1.51.2"
++      backstage-argocd-plugin: "2.12.5"
++  argo-cd:
++    chart_version: "9.5.22"
++    app_version: "v3.4.4"
++  argo-workflows:
++    chart_version: "1.0.16"
++    app_version: "v4.0.6"
++  argo-events:
++    chart_version: "2.4.22"
++    app_version: "v1.9.10"
++  argo-rollouts:
++    chart_version: "2.41.0"
++    app_version: "v1.9.0"
++  openbao:
++    chart_version: "0.28.4"
++    app_version: "v2.5.5"
++  external-secrets:
++    chart_version: "2.6.0"
++    app_version: "v2.6.0"
++  cert-manager:
++    chart_version: "v1.20.2"
++    app_version: "v1.20.2"
++  kyverno:
++    chart_version: "3.8.1"
++    app_version: "v1.18.1"
++  keda:
++    chart_version: "2.20.1"
++    app_version: "2.20.1"
++  score:
++    chart_version: null
++    app_version: "score-k8s 0.14.0"
++  aws-load-balancer-controller:
++    chart_version: "3.4.0"
++    app_version: "v3.4.0"
++  aws-ebs-csi-driver:
++    chart_version: "2.62.0"
++    app_version: "v1.62.0"
++  kube-prometheus-stack:
++    chart_version: "86.3.2"
++    app_version: "operator v0.91.0"
++    bundled:
++      prometheus: "v3.12.0"
++      grafana: "13.0.2"
++      alertmanager: "v0.33.0"
++      kube-state-metrics: "7.5.1"
++      prometheus-node-exporter: "4.55.0"
++  loki:
++    chart_version: "17.4.7"
++    app_version: "3.7.2"
++  tempo:
++    chart_version: "1.25.0"
++    app_version: "2.9.0"
++  opentelemetry-collector:
++    chart_version: "0.158.2"
++    app_version: "0.153.0"
++  opentelemetry-operator:
++    chart_version: "0.115.0"
++    app_version: "0.153.0"
++  gateway-api:
++    chart_version: null
++    app_version: "v1.5.1"
++  kgateway:
++    chart_version: "v2.3.4"
++    app_version: "v2.3.4"
++  agentgateway:
++    chart_version: "v1.3.0"
++    app_version: "v1.3.0"
++  kagent:
++    chart_version: "0.9.9"
++    app_version: "v0.9.9"
++  llm-guard:
++    chart_version: null
++    app_version: "0.3.16"
++  openllmetry:
++    chart_version: null
++    app_version: "traceloop-sdk 0.61.0"
++  kserve:
++    chart_version: "v0.19.0"
++    app_version: "v0.19.0"
++  vllm:
++    chart_version: null
++    app_version: "v0.23.0"
++  llm-d:
++    chart_version: null
++    app_version: "v0.7.0"
++  mcp-server:
++    chart_version: null
++    app_version: "everything-2025-11-25"
++  gitea:
++    chart_version: "12.6.0"
++    app_version: "1.26.1"
++  self-service-templates:
++    chart_version: null
++    app_version: "built-live-module-3"
++
++charts_vendor:
++  - agentgateway-crds-v1.3.0.tgz
++  - agentgateway-v1.3.0.tgz
++  - argo-events-2.4.22.tgz
++  - argo-rollouts-2.41.0.tgz
++  - argo-workflows-1.0.16.tgz
++  - aws-load-balancer-controller-3.4.0.tgz
++  - backstage-2.8.2.tgz
++  - cert-manager-v1.20.2.tgz
++  - external-secrets-2.6.0.tgz
++  - gitea-12.6.0.tgz
++  - kagent-0.9.9.tgz
++  - kagent-crds-0.9.9.tgz
++  - keda-2.20.1.tgz
++  - kgateway-crds-v2.3.4.tgz
++  - kgateway-v2.3.4.tgz
++  - kserve-crd-v0.19.0.tgz
++  - kserve-resources-v0.19.0.tgz
++  - kube-prometheus-stack-86.3.2.tgz
++  - kyverno-3.8.1.tgz
++  - loki-17.4.7.tgz
++  - openbao-0.28.4.tgz
++  - opentelemetry-collector-0.158.2.tgz
++  - opentelemetry-operator-0.115.0.tgz
++  - tempo-1.25.0.tgz
+diff --git a/tests/test_printed_pins.py b/tests/test_printed_pins.py
+new file mode 100644
+index 0000000..9b0208e
+--- /dev/null
++++ b/tests/test_printed_pins.py
+@@ -0,0 +1,86 @@
++# ABOUTME: Holds main to the component versions the book prints, so a re-pin lands on next instead.
++# ABOUTME: Compares components.yaml and charts-vendor/ against tests/printed-pins.yaml.
++#
++# The book gives this repository's address with no branch or tag, so readers land on main, and a
++# printed command that names a version expects main to carry it. versions.lock.md and each vendored
++# tarball are already tied to components.yaml by test_versions_lock.py and test_vendored_charts.py,
++# so freezing components.yaml and the tarball list freezes all three. The branch `next` deletes this
++# file and its record in its first commit; see docs/version-maintenance.md.
++import os
++
++import yaml
++
++from conftest import REPO_ROOT
++
++RECORD = os.path.join(REPO_ROOT, "tests", "printed-pins.yaml")
++WHY = "main keeps the versions the book prints; re-pins go on the branch next (docs/version-maintenance.md)"
++
++
++def _record():
++    with open(RECORD) as handle:
++        return yaml.safe_load(handle)
++
++
++def _pins(components):
++    """Return {component: {chart_version, app_version, bundled}} with every version as a string."""
++    pins = {}
++    for component in components:
++        pins[component["name"]] = {
++            "chart_version": None if component.get("chart_version") is None else str(component["chart_version"]),
++            "app_version": None if component.get("app_version") is None else str(component["app_version"]),
++            "bundled": {b["name"]: str(b["version"]) for b in component.get("bundled") or []},
++        }
++    return pins
++
++
++def _current_pins():
++    with open(os.path.join(REPO_ROOT, "components.yaml")) as handle:
++        return _pins(yaml.safe_load(handle)["components"])
++
++
++def _diff(printed, current):
++    """Describe every way current differs from printed, one line each."""
++    lines = []
++    for name in sorted(set(printed) - set(current)):
++        lines.append(f"{name}: printed in the book, missing from components.yaml")
++    for name in sorted(set(current) - set(printed)):
++        lines.append(f"{name}: in components.yaml, not printed in the book")
++    for name in sorted(set(printed) & set(current)):
++        for field in ("chart_version", "app_version"):
++            if printed[name][field] != current[name][field]:
++                lines.append(f"{name} {field}: printed {printed[name][field]}, now {current[name][field]}")
++        if printed[name]["bundled"] != current[name]["bundled"]:
++            lines.append(f"{name} bundled: printed {printed[name]['bundled']}, now {current[name]['bundled']}")
++    return lines
++
++
++def test_components_yaml_keeps_the_printed_pins():
++    record = _record()
++    printed = {
++        name: {
++            "chart_version": entry.get("chart_version"),
++            "app_version": entry.get("app_version"),
++            "bundled": entry.get("bundled") or {},
++        }
++        for name, entry in record["components"].items()
++    }
++    differences = _diff(printed, _current_pins())
++    assert not differences, f"{WHY}:\n" + "\n".join(differences)
++
++
++def test_charts_vendor_keeps_the_printed_tarballs():
++    printed = set(_record()["charts_vendor"])
++    current = {name for name in os.listdir(os.path.join(REPO_ROOT, "charts-vendor")) if name.endswith(".tgz")}
++    assert current == printed, (
++        f"{WHY}:\n"
++        f"added: {sorted(current - printed)}\n"
++        f"removed: {sorted(printed - current)}"
++    )
++
++
++def test_a_moved_pin_is_reported():
++    """The comparison has to see a change, or the two tests above certify a freeze they never check."""
++    printed = {"tempo": {"chart_version": "1.25.0", "app_version": "2.9.0", "bundled": {}}}
++    moved = {"tempo": {"chart_version": "1.26.0", "app_version": "2.9.0", "bundled": {}}}
++    assert _diff(printed, moved) == ["tempo chart_version: printed 1.25.0, now 1.26.0"]
++    assert _diff(printed, printed) == []
+diff --git a/versions.lock.md b/versions.lock.md
+index 3ee1945..5c08a5b 100644
+--- a/versions.lock.md
++++ b/versions.lock.md
+@@ -3,17 +3,18 @@
+ Pinned chart and image versions for the platform. Originally resolved 15 June 2026 and frozen for
+ the 23 July 2026 delivery.
+ 
+-**The freeze applied to the event, not to this repository.** A four-hour live build wants versions
+-that cannot move under it; a repo people read and run for years wants the opposite. Those are
+-different goals and they now have different homes:
++**These are the versions the book prints, and on `main` they stay frozen.** A reader typing a
++printed command needs this table to agree with the page. A platform that installs against a current
++cluster wants the opposite, so that work has a separate home:
+ 
+ | Where | Policy |
+ |---|---|
+-| Tag [`v1.0.0`](../../releases/tag/v1.0.0) | The frozen state. Reproduces the build exactly as delivered. Never re-pinned. |
+-| `main` | Maintained. Versions move on the cadence in [`docs/version-maintenance.md`](docs/version-maintenance.md). |
++| `main` | The versions the book prints. Frozen: a fix may land here, a re-pin may not. |
++| Tag [`v1.0.0`](../../releases/tag/v1.0.0) | The repository at the end of Chapter 10 as it went to print, before any fix. Same pins as `main`. Never moved. |
++| Branch [`next`](../../tree/next) | Maintained. Versions move on the cadence in [`docs/version-maintenance.md`](docs/version-maintenance.md). |
+ 
+-So if you want exactly what the book prints, check out the tag. If you want a platform that installs against a
+-current cluster, use `main` and expect these numbers to change.
++So if you want exactly what the book prints, use `main`. If you want a platform that installs against a
++current cluster, use `next` and expect these numbers to change there.
+ 
+ `components.yaml` is the machine-readable source of truth; this file is the quick lookup.
+ 
+-- 
+2.47.3
+
