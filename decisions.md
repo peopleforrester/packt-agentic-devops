@@ -108,3 +108,17 @@ Answer: the comments cited commit 33f9d5c, which was on no GitHub branch, becaus
 Decided by: the coordinator under Michael's standing rules, not by Michael.
 
 What it changes: the comments are escalated again from a run whose branch merges. They cite this file's entry by its heading on staging and name no commit. The #40 comment says only that any re-pin from its work goes to the publisher's `next`.
+
+## The instructor bios carry the Neo4j title of record (issue #37)
+
+Date: 2026-12-27
+
+Question: issue #37, filed 2026-09-28, asks the bios in `docs/packt-event-listing.md` and `docs/workshop-overview.md` to say "AI Workforce Transformation Lead at Accenture LearnVantage". Which title goes in today?
+
+Answer: "AI Startup Advisor, Neo4j Startup Program". The issue names mrf-knowledge as the source of the title. Its record, `bio/michael-forrester-bio-and-availability.md`, changed on 2026-11-01 (mrf-knowledge#184). Since then the Accenture titles are history, used for nothing written after that date and never given as current. The issue wants these bios right in case the listing or overview is reused, and the record says a text reused for anything new takes the Neo4j title. The Accenture work stays in both bios as past work, in the record's own wording of 2026-12-17.
+
+Left as they are: "Thirty years", which the issue puts out of scope, and the Agentic Covenants sentences, which belong to #63. The rest of each bio is older than the site bio of 2026-12-18, the text the record gives for a new event.
+
+Decided by: hecaton's run on #37, under Michael's title of 2026-11-01.
+
+What it changes: `tests/test_repo_identity.py` fails if either bio loses the title of record, or if `README.md` or a file under `docs/` carries a wrong or retired title. A later change of title is made in the test and both bios together.

@@ -3,7 +3,9 @@
 #
 # The fleet standard for a talk repo (packt-agentic-devops#44) asks every sister repo to name where
 # its talk register, abstracts and event state live, so an agent working here does not invent them.
+import glob
 import os
+import re
 
 from conftest import REPO_ROOT
 
@@ -60,3 +62,42 @@ def test_workshop_overview_points_at_conference_knowledge_for_event_state():
     assert "packt-agentic-devops-2026" in overview
     for copy in ("July 23, 2026", "11:00 AM EDT", "KCD Texas", "May 15, 2026"):
         assert copy not in overview, f"docs/workshop-overview.md still carries event state: {copy!r}"
+
+
+# packt-agentic-devops#37: mrf-knowledge bio/michael-forrester-bio-and-availability.md, "Title of
+# record", owns the title. When the record changes, change it here and in both bios together.
+TITLE_OF_RECORD = "AI Startup Advisor, Neo4j Startup Program"
+BIOS = {
+    "docs/packt-event-listing.md": "## About the instructor",
+    "docs/workshop-overview.md": "## About the presenter",
+}
+# The forms that record lists as wrong, and the Accenture titles it retired on 2026-11-01.
+TITLES_NOT_IN_USE = (
+    r"business stream lead",
+    r"for organizations, enterprises,? and leaders",
+    r"AI for leadership (and|&) organizations",
+    r"leads the AI workforce transformation stream",
+    r"AI workforce transformation lead",
+    r"global lead\b",
+)
+
+
+def test_speaker_bios_carry_the_title_of_record():
+    for path, heading in BIOS.items():
+        bio = _section(_read(path), heading)
+        assert f"He is {TITLE_OF_RECORD}." in bio, f"{path} does not give the title of record"
+        assert "Before Neo4j he led" in bio, f"{path} does not tell Accenture LearnVantage as past work"
+        assert "at Accenture LearnVantage, he leads" not in bio, f"{path} gives Accenture as current"
+
+
+def test_no_doc_carries_a_wrong_or_retired_title():
+    docs = glob.glob(os.path.join(REPO_ROOT, "docs", "**", "*.md"), recursive=True)
+    names = ["README.md"] + [os.path.relpath(path, REPO_ROOT) for path in docs]
+    assert set(BIOS) <= set(names)
+    found = [
+        f"{name}: {match.group(0)!r}"
+        for name in names
+        for form in TITLES_NOT_IN_USE
+        for match in re.finditer(form, _read(name), re.IGNORECASE)
+    ]
+    assert not found, "titles that are not in use:\n" + "\n".join(found)
