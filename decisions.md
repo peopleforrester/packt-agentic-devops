@@ -144,9 +144,9 @@ What it changes: `tests/test_repo_identity.py` fails if either bio loses the tit
 
 Date: 2026-12-16
 
-Question: issue #74, filed 2026-11-12, asks for the next Packt proposal to Rachita Shukla from the thread "January instead of December, and three workshop ideas", with the talk-management steps it needs. Is there anything left to draft here?
+Question: issue #74, filed 2026-11-12, asks for the next Packt proposal to Rachita Shukla from the thread "January instead of December, and three workshop ideas", and for its talk-management steps. Does this repo still owe a draft?
 
-Answer: no. The proposal and every step after it were done in talks-knowledge, which owns the talks, and in the repos it points at. Read from talks-knowledge `main` `b9c2f8c` on 2026-12-16:
+Answer: no. The proposal and every later step were done in talks-knowledge, which owns the talks, and in the other repos named below. Read from talks-knowledge `main` `b9c2f8c` on 2026-12-16:
 
 - Rachita's reply of 2026-11-04 in that thread picked AI Evals Hands-On as a two-hour January 2027 session (`workshops/2026-11-05_ai-evals-workshop-research-and-outline.md`).
 - On 2026-12-01 Michael put a Claude for Infrastructure workshop in its place (`workshops/2026-12-01_claude-for-infrastructure-research.md`).
