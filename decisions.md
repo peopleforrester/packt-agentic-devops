@@ -218,3 +218,15 @@ Answer: no, not yet. The branch and commit were absent from GitHub, and the ai-i
 Decided by: the coordinator under Michael's standing rules, not by Michael.
 
 What it changes: the fix-up run rewrites the three rejected lines of the issue #40 entry. The comment escalated with it cites the entry by its heading on staging, with no commit hash, because the merge can give the commit a different hash.
+
+## question 3921: the issue comment waits until staging holds the issue #40 entry
+
+Date: 2026-12-17
+
+Question: run 55538 escalated the corrected issue comment on #40, citing the entry "issue #40: the component set stays at its current size" in `decisions.md` on staging. Should the elevated tier post it?
+
+Answer: no, not yet. Run 55538 failed hecaton's `fix-scope` gate because it appended the question 3883 entry during a fix-up that was limited to the flagged lines. Neither of its commits merged, so staging had no issue #40 entry for the comment to cite. Get the entry through validation and merged to staging, read the heading back there, then escalate the same comment with that evidence.
+
+Decided by: the coordinator under Michael's standing rules, not by Michael.
+
+What it changes: run 59988 has no `fix-scope` limit, so it carries the issue #40, question 3883 and question 3921 entries to staging together. The comment is escalated with its report, to be posted once the merge puts the heading on staging.
