@@ -34,7 +34,7 @@ Question: Michael's rule, filed from talks-knowledge on 2026-10-19, is that Agen
 
 Answer: two copies of one instructor bio did, in `docs/packt-event-listing.md` and `docs/workshop-overview.md`. Both opened with "helps enterprises run agentic AI in production without getting burned by it" and called Agentic Covenants "his throughline". Each now opens with the Accenture LearnVantage role, keeps the thirty years and the MCP and Claude Code sentence next, and names Agentic Covenants after them as work he "is also developing", the phrasing of the reference long bio in #63. The opening line about not getting burned is dropped, because it framed the bio around agent risk and the reference bios do not carry it. The speaking line and the closing quote keep their places. The title is left as it was sent with the July listing: the title of record belongs to #37 and mrf-knowledge. The workshop's own governance material (the Kyverno wrap, "The governance model is the differentiator") describes the platform, not Michael's positioning, and is not the lead of any document, so it stays. The rule is recorded in AGENTS.md, "Ordering rule".
 
-Superseded for bios, recorded 2026-12-27: Michael said on 2026-12-01 that no bio names Agentic Covenants (mrf-knowledge#221), and #37 has since put his Neo4j title in both bios on staging. Taking the Agentic Covenants sentence out of the two bios is still open on #63.
+Superseded for bios, recorded 2026-12-27: Michael said on 2026-12-01 that no bio names Agentic Covenants (mrf-knowledge#221), and #37 has since put his Neo4j title in both bios on staging. Taking the Agentic Covenants sentence out of the two bios is still open on #63. Done the same day: see "No bio names Agentic Covenants" at the end of this file.
 
 Decided by: hecaton's run on #63, under the issue's own instruction.
 
@@ -172,3 +172,17 @@ Answer: no. The proposal and every later step were done in talks-knowledge, whic
 Decided by: hecaton's run on #74, from the records above. Nothing was sent and no talk record was copied into this repo.
 
 What it changes: nothing in this repo. The workshop is built in `claude-code-infrastructure-automation-talk`, not here.
+
+## No bio names Agentic Covenants (issue #63)
+
+Date: 2026-12-27
+
+Question: Michael said on 2026-12-01 that no bio names Agentic Covenants (mrf-knowledge#221). Is the sentence cut from the two bios here, or is each bio replaced with the current site bio?
+
+Answer: cut. `docs/packt-event-listing.md` and `docs/workshop-overview.md` lose the one sentence and keep the rest, including the title of record from #37. Both files describe a workshop delivered on 23 July 2026, and mrf-knowledge owns the bio for any new event. No other doc in this repo names Agentic Covenants outside the rule's own records.
+
+"The governance model is the differentiator" in the overview stays, for the reason in the entry of 2026-12-16. `spec/phases/phase-8-governance.md` keeps its title: it is the build phase that turns on the platform's Kyverno policies.
+
+Decided by: hecaton's run on #63, under Michael's instruction of 2026-12-01.
+
+What it changes: `tests/test_bio_ordering.py` no longer requires the bios to name Agentic Covenants. It fails if a bio names it or opens with agent risk, if another doc names it before the established work, if a doc other than phase 8 opens with it or with governance, or if the AGENTS.md section or its 2026-12-01 rule for bios goes missing. The same checks run over real docs broken on purpose, so each is shown to fail.
