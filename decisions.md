@@ -53,7 +53,7 @@ Decided by: hecaton's run on #78, following the fix the issue names.
 
 What it changes: `publisher-patches/cluster-run-phase-7-and-8-defects.patch` drops the field on the publisher's main. Pushing that patch stays the review session's act.
 
-Issue #76 asked the same question from the reader run's side and is answered by this entry. On 2026-12-16 the publisher's main was still at 1131e55 with the example address; that patch, applied after the two patches its row names, removes it, and the publisher's `tests/test_cert_manager_issuers.py` passes. It reaches the publisher's main when the patch is pushed, which no hecaton run may do.
+This entry also answers issue #76, which raised the same address from the reader run. On 2026-12-16 the publisher's main was still at 1131e55 with the example address. The patch goes on after the two patches its row names, removes the address, and passes the publisher's `tests/test_cert_manager_issuers.py`. The publisher's main gets the change once the review session pushes the patch, because hecaton runs have no permission to push there.
 
 ## The gateway samples every request so its access logs link to a trace (issue #84)
 
