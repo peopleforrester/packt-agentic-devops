@@ -136,7 +136,7 @@ TITLES_NOT_IN_USE = (
 def test_speaker_bios_carry_the_title_of_record():
     for path, heading in BIOS.items():
         bio = _section(_read(path), heading)
-        assert f"He is {TITLE_OF_RECORD}." in bio, f"{path} does not give the title of record"
+        assert f"Michael Forrester is {TITLE_OF_RECORD}." in bio, f"{path} does not give the title of record"
         assert "Before Neo4j he led" in bio, f"{path} does not tell Accenture LearnVantage as past work"
         assert "at Accenture LearnVantage, he leads" not in bio, f"{path} gives Accenture as current"
 
