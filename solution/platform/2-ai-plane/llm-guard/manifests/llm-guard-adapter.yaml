@@ -90,10 +90,15 @@ data:
         scores = ", ".join(
             f"{name}={score}" for r in flagged for name, score in sorted(r.get("scanners", {}).items())
         )
-        message = f"Blocked by LLM Guard: the {NOUN[side]} failed its scan."
+        # agentgateway hands this body to the client unchanged. It carries LLM Guard's scanner
+        # result, so a client can tell this verdict from the gateway's own FailClosed 503.
+        message = f"Blocked by LLM Guard: the {NOUN[side]} failed its scan ({scores})."
         return {
             "action": {
-                "body": json.dumps({"error": {"message": message, "type": "guardrail_blocked"}}),
+                "body": json.dumps({"error": {
+                    "message": message, "type": "guardrail_blocked",
+                    "scanners": [r.get("scanners", {}) for r in flagged],
+                }}),
                 "status_code": REJECT_STATUS,
                 "reason": f"LLM Guard flagged the {NOUN[side]}: {scores}",
             }
