@@ -242,15 +242,15 @@ components:
       Needs K8s >= 1.25.
     bundled:
       - name: prometheus
-        version: "v3.12.0"
+        version: "v3.14.0"
       - name: grafana
-        version: "13.0.2"   # grafana subchart 12.4.5
+        version: "13.2.1"   # grafana subchart 13.2.2
       - name: alertmanager
-        version: "v0.33.0"
+        version: "v0.34.0"
       - name: kube-state-metrics
-        version: "7.5.1"
+        version: "8.4.2"
       - name: prometheus-node-exporter
-        version: "4.55.0"
+        version: "4.56.3"
 
   - name: loki
     display_name: "Loki"

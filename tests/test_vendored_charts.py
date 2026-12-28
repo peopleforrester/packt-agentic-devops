@@ -8,6 +8,7 @@
 # archives, which is what this does.
 import glob
 import os
+import re
 import tarfile
 
 import yaml
@@ -125,3 +126,56 @@ def test_every_vendored_chart_matches_its_pin():
 
     assert not mismatches, "\n".join(mismatches)
     assert not unknown, "\n".join(unknown)
+
+
+def _kube_prometheus_stack():
+    """Return the pinned component and a reader for YAML files inside its vendored tarball."""
+    component = next(c for c in _components() if c["name"] == "kube-prometheus-stack")
+    tarball = os.path.join(
+        VENDOR_DIR, f"{component['chart_name']}-{component['chart_version']}.tgz"
+    )
+
+    def read(member):
+        with tarfile.open(tarball) as tar:
+            return yaml.safe_load(tar.extractfile(f"{component['chart_name']}/{member}").read())
+
+    return component, read
+
+
+def test_kube_prometheus_stack_bundled_versions_match_the_vendored_chart():
+    """Moving the umbrella chart's pin moves everything it bundles, so the list has to follow.
+
+    The pin reached 90.0.0 while the list still named the June 2026 versions, and the lock file
+    repeated them. Prometheus, Alertmanager and Grafana are listed by the version that runs;
+    kube-state-metrics and prometheus-node-exporter are listed by subchart version.
+    """
+    component, read = _kube_prometheus_stack()
+    values = read("values.yaml")
+    # The Grafana tag is a template over the subchart's own appVersion.
+    grafana_tag = read("charts/grafana/values.yaml")["image"]["tag"].replace(
+        "{{ .Chart.AppVersion }}", str(read("charts/grafana/Chart.yaml")["appVersion"])
+    )
+    prometheus_tag = values["prometheus"]["prometheusSpec"]["image"]["tag"]
+    carried = {
+        # The chart runs the distroless builds of these two; the suffix names the build.
+        "prometheus": prometheus_tag.removesuffix("-distroless"),
+        "grafana": grafana_tag.removesuffix("-distroless"),
+        "alertmanager": values["alertmanager"]["alertmanagerSpec"]["image"]["tag"],
+        "kube-state-metrics": str(read("charts/kube-state-metrics/Chart.yaml")["version"]),
+        "prometheus-node-exporter": str(
+            read("charts/prometheus-node-exporter/Chart.yaml")["version"]
+        ),
+    }
+    listed = {item["name"]: str(item["version"]) for item in component["bundled"]}
+    assert listed == carried, (
+        f"components.yaml lists {listed}; the vendored {component['chart_name']} "
+        f"{component['chart_version']} carries {carried}"
+    )
+
+
+def test_grafana_subchart_comment_matches_the_vendored_chart():
+    """Grafana is listed by app version, so its subchart version lives in a comment beside it."""
+    _, read = _kube_prometheus_stack()
+    with open(os.path.join(REPO_ROOT, "components.yaml")) as handle:
+        named = re.findall(r"# grafana subchart (\S+)", handle.read())
+    assert named == [str(read("charts/grafana/Chart.yaml")["version"])]

@@ -37,11 +37,11 @@ current cluster, use `main` and expect these numbers to change.
 | AWS Load Balancer Controller | v3.5.0 | aws-load-balancer-controller | 3.5.0 | aws.github.io/eks-charts |
 | AWS EBS CSI driver | v1.62.0 | aws-ebs-csi-driver | 2.62.0 | kubernetes-sigs.github.io/aws-ebs-csi-driver |
 | kube-prometheus-stack | operator v0.93.1 | kube-prometheus-stack | 90.0.0 | prometheus-community.github.io/helm-charts |
-| prometheus | v3.12.0 | (bundled in kube-prometheus-stack) | 90.0.0 | prometheus-community.github.io/helm-charts |
-| grafana | 13.0.2 | (bundled in kube-prometheus-stack) | 90.0.0 | prometheus-community.github.io/helm-charts |
-| alertmanager | v0.33.0 | (bundled in kube-prometheus-stack) | 90.0.0 | prometheus-community.github.io/helm-charts |
-| kube-state-metrics | 7.5.1 | (bundled in kube-prometheus-stack) | 90.0.0 | prometheus-community.github.io/helm-charts |
-| prometheus-node-exporter | 4.55.0 | (bundled in kube-prometheus-stack) | 90.0.0 | prometheus-community.github.io/helm-charts |
+| prometheus | v3.14.0 | (bundled in kube-prometheus-stack) | 90.0.0 | prometheus-community.github.io/helm-charts |
+| grafana | 13.2.1 | (bundled in kube-prometheus-stack) | 90.0.0 | prometheus-community.github.io/helm-charts |
+| alertmanager | v0.34.0 | (bundled in kube-prometheus-stack) | 90.0.0 | prometheus-community.github.io/helm-charts |
+| kube-state-metrics | 8.4.2 | (bundled in kube-prometheus-stack) | 90.0.0 | prometheus-community.github.io/helm-charts |
+| prometheus-node-exporter | 4.56.3 | (bundled in kube-prometheus-stack) | 90.0.0 | prometheus-community.github.io/helm-charts |
 | Loki | 3.7.7 | loki | 18.12.1 | grafana-community.github.io/helm-charts |
 | Tempo | 2.9.0 | tempo | 1.25.0 | grafana-community.github.io/helm-charts |
 | OTel Collector | 0.159.0 | opentelemetry-collector | 0.172.1 | open-telemetry.github.io/opentelemetry-helm-charts |

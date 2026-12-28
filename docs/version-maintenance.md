@@ -142,6 +142,9 @@ chart at a version `components.yaml` does not pin. An image built here, such as 
 carries its digest and its base's digest under `image`. Rebuilding or retagging it means reading both
 digests from the registry again and updating `resolved_on`.
 
+The `bundled` list under kube-prometheus-stack moves with that chart's pin. Read the versions from
+the vendored tarball: `tests/test_vendored_charts.py` fails when the list and the tarball differ.
+
 `tests/test_versions_lock.py` fails when the two disagree, so CI catches a forgotten regeneration on
 the push rather than a reader catching it months later. That is not hypothetical: the 10 September
 migration moved 23 pins and left the lock untouched, and the two files then disagreed on 21 of 31
