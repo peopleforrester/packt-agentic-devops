@@ -469,17 +469,30 @@ Decided by: hecaton's run on #124, from the two options the issue names.
 
 What it changes: from a fresh clone, `terraform init` and `terraform validate` succeed in both roots and leave the lock files as committed. No plan or apply has run with these versions. `dev-cluster` stays on EKS 21.24.2 and provider 6.55.0, so the throwaway cluster and the student clusters differ by one minor release of the EKS module. `tests/test_fleet_contract.py` fails on a version range in either root, and `versions.lock.md` lists the EKS module versions in use.
 
-## The publisher's tree gets the same Grafana login as this one, and its test renders the chart (issue #133)
+## Two more patches join the publisher series before its first cluster run (issue #128)
 
 Date: 2026-12-28
 
-Question: the publisher's kube-prometheus-stack Application has the defect recorded under issue #93, at chart 86.3.2. How does the publisher's tree take the correction, and what holds it there?
+Question: the run on #127 found two defects in the patched publisher tree that would probably fail the cluster run, and filed them as #133 and #134. Does the first cluster run wait for them, and what about the load balancer controller's certificate, which also changes on every render?
 
-Answer: `publisher-patches/grafana-admin-login.patch`, last in the series, carries this repository's `grafana-admin` Application and manifests, with one comment reworded. It also applies to the publisher's `main` alone.
+Answer: both fixes join the series now, as `grafana-admin-login.patch` and `applicationset-poll-interval.patch`, because a run costs hours and any patch changed after a pass needs another run. The certificate stays as it is for this run and is filed as a follow-up.
 
-- Its test runs `helm template` twice on the vendored chart with the Application's values and compares the output. A check that `existingSecret` is set would be lighter, but it would pass if a later chart started generating something else.
-- The test therefore needs helm, which no other cluster-free test in the publisher's suite does. It fails without helm. The publisher's `provision/README.md` already asks readers to install helm.
+- The Grafana fix is this repository's own from #93. It adds a foundation Application, `grafana-admin`. Page text in Chapter 3 calls its list of Applications a representative excerpt that may evolve, so the printed page still holds.
+- The ApplicationSet polls every 60 seconds. Argo CD v3.4.4's default for an SCM generator is 30 minutes (`DefaultSCMProviderRequeueAfter`), and the printed `eventually` waits 360 seconds.
+- The publisher's load balancer controller chart, 3.4.0, writes another webhook certificate on each render. The 2026-11-15 cluster run passed phase 1, its check for OutOfSync Applications included, with that chart. Moving the certificate to cert-manager changes how the controller starts, and nothing has shown that it is needed.
 
-Decided by: hecaton's run on #133.
+Decided by: hecaton's run on #128.
 
-What it changes: the series is twelve patches and gives tree `b6dd92e5b9c3804c8c7299b6fc8d6f9522738ead`, in place of the tree recorded under issue #127. The publisher pins External Secrets 2.6.0, so that version's controller was run against a local Kubernetes API server with the manifest. It kept one password through a second apply, a metadata change and a restart. No cluster has run it. The publisher's load balancer controller chart, 3.4.0, also renders differently each time, and no patch covers that yet.
+What it changes: the series is thirteen patches and gives tree `f5309dd4ae5842488ce50063162347a7d3c1b101`, where eleven gave `657219183083b2707783802f6f6fa75d83268bf4`. No cluster has run it yet.
+
+## The series keeps one Grafana patch, the one the cluster run is pinned to (issue #133)
+
+Date: 2026-12-28
+
+Question: the runs on #128 and #133 each wrote a `grafana-admin-login.patch` with the same fix. The one from #133 also had a test that rendered the vendored chart twice with helm. Which one stays?
+
+Answer: the one from #128, unchanged. The cluster run is escalated for tree `f5309dd4ae5842488ce50063162347a7d3c1b101`, and any edit to a patch gives another tree. Its test checks that `grafana.admin.existingSecret` names the generated Secret, and needs no helm. It would not notice a later chart that generates some other value on each render. Issue #135 asks for a test that renders every vendored chart twice, in this repository.
+
+Decided by: hecaton's run on #133, while merging with #128.
+
+What it changes: no patch. On the patched tree two renders of chart 86.3.2 are identical, and with `existingSecret` removed they differ and the patch's test fails. The publisher's pinned External Secrets, 2.6.0, was run against a local Kubernetes 1.34 API server with the same `Password` and `ExternalSecret`. It wrote one 32-character password and kept it through a second apply, a metadata change and a controller restart, and the API server added no field to either spec.
