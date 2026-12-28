@@ -6,9 +6,10 @@
 import os
 import re
 
+import pytest
 import yaml
 
-from conftest import REPO_ROOT
+from conftest import REPO_ROOT, loose_module_versions
 
 PROVISION = os.path.join(REPO_ROOT, "scripts", "provision")
 CLUSTER_TF = os.path.join(PROVISION, "cluster", "main.tf")
@@ -45,6 +46,17 @@ def _tf_variable_block(body, name):
     match = re.search(rf'variable\s+"{name}"\s*\{{(.*?)\n\}}', body, re.S)
     assert match, f"expected a {name} variable to be declared"
     return match.group(1)
+
+
+# --- Module pins: init from a fresh clone ----------------------------------------------------
+
+@pytest.mark.parametrize("root", ["cluster", "lab-vpc"])
+def test_fleet_roots_name_one_version_of_every_registry_module(root):
+    # .terraform.lock.hcl covers providers and not modules. With "~> 21.0" a fresh clone took EKS
+    # module 21.31.0, which refused the locked AWS provider 6.51.0, so terraform init failed and
+    # fleet.sh could not bring up a student cluster.
+    loose = loose_module_versions(os.path.join(PROVISION, root))
+    assert not loose, f"{root} modules not pinned to one version: {loose}"
 
 
 # --- Node shape: the disk trap ---------------------------------------------------------------

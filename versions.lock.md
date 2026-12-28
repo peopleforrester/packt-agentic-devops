@@ -82,7 +82,7 @@ pinned by digest as well, with the date the digests were read from the registry.
 | Tool | Version |
 |---|---|
 | eksctl | v0.226.0 |
-| terraform-aws-eks | v21.20.0 |
+| terraform-aws-eks | v21.23.0 for the student clusters, v21.24.2 for `dev-cluster` |
 | Karpenter (reference only, not self-managed here) | v1.13.0 |
 | ingress2gateway (migration reference) | 1.0 |
 

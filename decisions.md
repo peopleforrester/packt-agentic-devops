@@ -366,3 +366,15 @@ Answer: the modules stay where the lock was made, each named by one exact versio
 Decided by: hecaton's run on #93, from the two corrections the custodian tier named after the failed run.
 
 What it changes: from a fresh clone, `terraform init` installs the locked providers and leaves the lock file as committed, and a read-only plan against the `accen-dev` account lists 63 resources to add. That is the number the earlier throwaway cluster was destroyed with. `tests/test_gateway_trace_link_check.py` fails on a version range in that root. The check also removes its work directory when `terraform init` fails. The link is still unseen on a cluster until the script has run.
+
+## The student cluster and lab VPC roots pin each module to one version (issue #124)
+
+Date: 2026-12-28
+
+Question: `terraform init` in `scripts/provision/cluster` failed from a fresh clone for the reason recorded under issue #93: the range `~> 21.0` took EKS module 21.31.0, which needs AWS provider 6.59, and the committed lock file holds 6.51.0. Does this root take EKS 21.23.0 and keep its lock, or move module and lock to the versions `dev-cluster` uses?
+
+Answer: EKS 21.23.0 with the lock unchanged. It is the last release that accepts the locked provider (21.24.0 needs 6.52). Pod Identity is 1.12.1, and the VPC module in `scripts/provision/lab-vpc` is 5.21.0, the last release of the 5.x line its range allowed. Issue #124 asks for the committed lock files to stay as they are, which rules out the `dev-cluster` versions.
+
+Decided by: hecaton's run on #124, from the two options the issue names.
+
+What it changes: from a fresh clone, `terraform init` and `terraform validate` succeed in both roots and leave the lock files as committed. No plan or apply has run with these versions. `dev-cluster` stays on EKS 21.24.2 and provider 6.55.0, so the throwaway cluster and the student clusters differ by one minor release of the EKS module. `tests/test_fleet_contract.py` fails on a version range in either root, and `versions.lock.md` lists the EKS module versions in use.

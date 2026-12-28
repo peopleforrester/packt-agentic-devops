@@ -1,5 +1,6 @@
 # ABOUTME: Shared pytest helpers for the phase gate tests. All cluster access goes
 # ABOUTME: through an explicit kubeconfig and a context guard, never the shared default.
+import glob
 import json
 import os
 import re
@@ -17,6 +18,23 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers", "integration: needs a fully built cluster and in-cluster traffic"
     )
+
+
+def loose_module_versions(root):
+    """Name each registry module in a Terraform root that is not given as one exact version."""
+    blocks = {}
+    for path in glob.glob(os.path.join(root, "*.tf")):
+        with open(path, encoding="utf-8") as f:
+            blocks.update(re.findall(r'^module "([\w-]+)" \{\n(.*?)^\}', f.read(), re.M | re.S))
+    assert blocks, f"no module block found in {root}"
+    loose = {}
+    for name, body in blocks.items():
+        if re.search(r'^  source\s*=\s*"\.\.?/', body, re.M):
+            continue
+        version = re.search(r'^  version\s*=\s*"([^"]*)"', body, re.M)
+        if not (version and re.fullmatch(r"\d+\.\d+\.\d+", version[1])):
+            loose[name] = version and version[1]
+    return loose
 
 
 def _run(args, timeout=60):
