@@ -484,3 +484,15 @@ Answer: both fixes join the series now, as `grafana-admin-login.patch` and `appl
 Decided by: hecaton's run on #128.
 
 What it changes: the series is thirteen patches and gives tree `f5309dd4ae5842488ce50063162347a7d3c1b101`, where eleven gave `657219183083b2707783802f6f6fa75d83268bf4`. No cluster has run it yet.
+
+## The series keeps one Grafana patch, the one the cluster run is pinned to (issue #133)
+
+Date: 2026-12-28
+
+Question: the runs on #128 and #133 each wrote a `grafana-admin-login.patch` with the same fix. The one from #133 also had a test that rendered the vendored chart twice with helm. Which one stays?
+
+Answer: the one from #128, unchanged. The cluster run is escalated for tree `f5309dd4ae5842488ce50063162347a7d3c1b101`, and any edit to a patch gives another tree. Its test checks that `grafana.admin.existingSecret` names the generated Secret, and needs no helm. It would not notice a later chart that generates some other value on each render. Issue #135 asks for a test that renders every vendored chart twice, in this repository.
+
+Decided by: hecaton's run on #133, while merging with #128.
+
+What it changes: no patch. On the patched tree two renders of chart 86.3.2 are identical, and with `existingSecret` removed they differ and the patch's test fails. The publisher's pinned External Secrets, 2.6.0, was run against a local Kubernetes 1.34 API server with the same `Password` and `ExternalSecret`. It wrote one 32-character password and kept it through a second apply, a metadata change and a controller restart, and the API server added no field to either spec.
