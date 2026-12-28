@@ -8,6 +8,9 @@
 # finishes the job from that state. The cluster's KMS key is the one thing that lingers: AWS deletes
 # it 30 days after the destroy, at no cost.
 #
+# The probe's screenshots and result go to a dated folder in LIVE_CHECK_EVIDENCE_DIR, which the
+# teardown keeps, because a failure cannot be read from a cluster that is gone.
+#
 # It touches only the cluster it creates. The name is fixed, and a run refuses to start when a
 # cluster of that name exists or when an earlier run's state is still there.
 #
@@ -24,6 +27,8 @@ readonly BOOTSTRAP="${REPO_ROOT}/solution/platform/0-bootstrap"
 readonly WORK="${LIVE_CHECK_DIR:-${REPO_ROOT}/tmp/gateway-trace-link}"
 readonly STATE="${WORK}/terraform.tfstate"
 readonly KUBECONFIG_PATH="${WORK}/kubeconfig"
+EVIDENCE="${LIVE_CHECK_EVIDENCE_DIR:-${REPO_ROOT}/tmp/gateway-trace-link-evidence}/$(date -u +%Y%m%dT%H%M%SZ)"
+readonly EVIDENCE
 readonly POLL="${LIVE_CHECK_POLL_SECONDS:-30}"
 
 # scripts/provision/fleet/cleanup-log-groups.sh recognises our clusters by the adwc- prefix.
@@ -65,8 +70,10 @@ probe_() {
         uv run --no-project --with requests --with "${PLAYWRIGHT}" python "$@"
 }
 terraform_() {
-    # $1 = apply|destroy
-    terraform -chdir="${CLUSTER_DIR}" "$1" -auto-approve -no-color -input=false \
+    # $1 = apply|destroy, then any further options
+    local action="$1"
+    shift
+    terraform -chdir="${CLUSTER_DIR}" "${action}" "$@" -auto-approve -no-color -input=false \
         -state="${STATE}" -var "name=${NAME}" -var "profile=${PROFILE}" -var "region=${REGION}"
 }
 cluster_exists() {
@@ -176,7 +183,7 @@ install_platform() {
     kubectl_ apply -n argocd -f "${BOOTSTRAP}/root-app.yaml" >&2
     wait_for_apps 40 cert-manager kube-prometheus-stack loki tempo opentelemetry-collector
     kubectl_ apply -n argocd -f "${BOOTSTRAP}/ai-plane-app.yaml" >&2
-    wait_for_apps 40 gateway-api agentgateway-crds agentgateway agentgateway-runtime
+    wait_for_apps 40 gateway-api-crds agentgateway-crds agentgateway agentgateway-runtime
     kubectl_ -n agentgateway rollout status deploy/agentgateway-proxy --timeout=5m >&2
 }
 
@@ -195,8 +202,9 @@ show_platform() {
 check_link() {
     log "5/5 the trace link, in a browser"
     show_platform || log "    could not print the platform's state"
-    probe_ "${REPO_ROOT}/scripts/trace_link_probe.py" --evidence-dir "${WORK}/evidence" \
-        || die "the trace link does not hold"
+    probe_ "${REPO_ROOT}/scripts/trace_link_probe.py" --evidence-dir "${EVIDENCE}" \
+        || die "the trace link does not hold; see ${EVIDENCE}"
+    log "    screenshots and result: ${EVIDENCE}"
     log "PASSED: the access-log line opened its trace, and the trace opened the line"
 }
 
@@ -239,7 +247,8 @@ release_load_balancers() {
     done
 }
 
-# Security groups the controller made in this cluster's own VPC, which block its deletion.
+# Security groups the controller made in this cluster's own VPC, which block its deletion. They can
+# go only after the nodes and the node group's rules that refer to them.
 delete_controller_groups() {
     local vpc="$1" group
     for group in $(aws_ ec2 describe-security-groups --output text \
@@ -276,8 +285,15 @@ teardown() {
     local vpc="" volume left
     [[ ! -s "${WORK}/vpc-id" ]] || vpc="$(<"${WORK}/vpc-id")"
     [[ -z "${vpc}" ]] || release_load_balancers "${vpc}" || log "    could not list the load balancers"
-    if ! terraform_ destroy >"${WORK}/destroy.log" 2>&1; then
-        log "    the first destroy stopped; clearing the controller's security groups and trying again"
+    # The cluster goes first, then the controller's security groups, then the rest. In one destroy the
+    # groups held the VPC on 2026-12-28, and Terraform retried it for 20 minutes before it gave up.
+    if [[ -n "${vpc}" ]]; then
+        terraform_ destroy -target=module.eks >"${WORK}/destroy.log" 2>&1 \
+            || log "    the cluster's own destroy stopped; the full destroy tries again"
+        delete_controller_groups "${vpc}"
+    fi
+    if ! terraform_ destroy >>"${WORK}/destroy.log" 2>&1; then
+        log "    the full destroy stopped; clearing the controller's security groups and trying again"
         [[ -z "${vpc}" ]] || delete_controller_groups "${vpc}"
         terraform_ destroy >>"${WORK}/destroy.log" 2>&1 || tail -20 "${WORK}/destroy.log" >&2
     fi

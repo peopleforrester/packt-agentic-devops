@@ -407,3 +407,19 @@ Answer: staging builds it, and main builds nothing. An edit to the workflow file
 Decided by: hecaton's run on #132.
 
 What it changes: a commit that changes `images/web-terminal/` is red on staging after its build, and the next commit, with the pushed digest in `images.lock`, is green. Promotion waits for that commit. The image's baked workshop clone is of main as it stood before the promotion, and both the terminal's entrypoint and the Gitea seed job refresh it when they start. The check needs the network, so the Test command leaves it out: `tests/test_web_terminal_lock_check.py` covers the triggers and the lock parsing there, and `images-lock-check.yml` runs `scripts/test_check_web_terminal_lock.py`, which gives the check a replaced digest and expects it to fail.
+
+## The trace-link check removes its cluster in two steps and keeps its screenshots (issue #93)
+
+Date: 2026-12-28
+
+Question: the second attempt built the platform and then waited 40 minutes for an Application called `gateway-api`, which no manifest declares, so the browser check never ran. Its teardown spent 20 more minutes on a VPC that three security groups held. What changes before the next attempt?
+
+Answer: three things.
+
+- The script waits for `gateway-api-crds`, the name in `solution/platform/2-ai-plane/gateway-api/application.yaml`.
+- The teardown destroys `module.eks` first, then deletes the security groups the load balancer controller made, then destroys the rest. On 2026-12-28 those groups could be deleted once the cluster was gone, and Terraform retried the VPC until they were. The full destroy still clears them and tries again if it stops.
+- The screenshots and the probe's result are written outside the work directory, because the teardown deletes that directory and a failure in the browser would leave nothing to read.
+
+Decided by: hecaton's run on #93, from the custodian tier's account of the attempt.
+
+What it changes: `tests/test_gateway_trace_link_check.py` fails when the script waits for a name no manifest under `solution/platform` declares. The attempt did show half of the link on a live build. `gateway-audit-log` reported Accepted, a line in Loki from the demo agent's request carried `trace_id` as structured metadata, and Tempo returned the trace with that ID. The Grafana links in both directions are still unseen on a cluster.

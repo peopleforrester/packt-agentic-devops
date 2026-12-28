@@ -5,6 +5,7 @@
 # tools that reach AWS, a cluster or a browser are replaced, by a recorder first on PATH, as
 # tests/test_image_registries.py does. The recorder answers from a small file of cloud state, so a
 # destroy that never ran shows up as a cluster that is still listed.
+import glob
 import json
 import os
 import re
@@ -12,11 +13,13 @@ import subprocess
 import sys
 
 import pytest
+import yaml
 
 from conftest import REPO_ROOT
 
 SCRIPT = os.path.join(REPO_ROOT, "scripts", "provision", "live-check", "gateway-trace-link.sh")
 CLUSTER_ROOT = os.path.join(REPO_ROOT, "scripts", "provision", "dev-cluster", "main.tf")
+APPLICATIONS = os.path.join(REPO_ROOT, "solution", "platform", "*", "*", "application.yaml")
 CLUSTER = "adwc-trace-link"
 
 RECORDER = f"""#!{sys.executable}
@@ -56,6 +59,8 @@ if tool == "terraform":
             sys.exit(1)
         state["cluster"] = False
         save(state)
+        if state["groups"] and "-target=module.eks" not in args:
+            sys.exit("DependencyViolation: the vpc has dependencies and cannot be deleted")
     elif "list" in args and state["cluster"]:
         print("module.eks.aws_eks_cluster.this[0]")
 elif tool == "aws":
@@ -67,6 +72,13 @@ elif tool == "aws":
         print("https://endpoint")
     elif "cluster.resourcesVpcConfig.vpcId" in args:
         print("vpc-recorded")
+    elif "describe-security-groups" in args and state["groups"]:
+        print("sg-recorded")
+    elif "delete-security-group" in args:
+        if state["cluster"]:
+            sys.exit("DependencyViolation: resource sg-recorded has a dependent object")
+        state["groups"] = False
+        save(state)
     elif "describe-volumes" in args and state["volume"]:
         print("vol-recorded")
     elif "delete-volume" in args:
@@ -79,6 +91,9 @@ elif tool == "aws":
         save(state)
 elif tool == "helm" and args[:1] == ["version"]:
     print("v4.2.1")
+elif tool == "helm" and "upgrade" in args and "aws-load-balancer-controller" in args:
+    state["groups"] = True
+    save(state)
 elif tool == "helm" and fail == "argocd" and "argo-cd" in args:
     sys.exit(1)
 elif tool == "kubectl":
@@ -91,8 +106,11 @@ elif tool == "kubectl":
     elif "application" in args and "json" in args:
         print(json.dumps({{"status": {{"health": {{"status": "Healthy"}}, "sync": {{"status": "Synced"}},
                                      "operationState": {{"phase": "Succeeded"}}}}}}))
-elif tool == "uv" and "--evidence-dir" in args and fail == "probe":
-    sys.exit(1)
+elif tool == "uv" and "--evidence-dir" in args:
+    evidence = args[args.index("--evidence-dir") + 1]
+    os.makedirs(evidence, exist_ok=True)
+    open(os.path.join(evidence, "failed.png" if fail == "probe" else "result.json"), "w").close()
+    sys.exit(1 if fail == "probe" else 0)
 elif tool == "uv" and "--check-browser" in args and fail == "browser":
     sys.exit(1)
 """
@@ -102,6 +120,7 @@ class Run:
     def __init__(self, directory):
         self.dir = directory
         self.work = directory / "work"
+        self.evidence = directory / "evidence"
         bin_dir = directory / "bin"
         bin_dir.mkdir()
         for tool in ("terraform", "aws", "helm", "kubectl", "uv"):
@@ -110,11 +129,11 @@ class Run:
         self.cloud(cluster=False)
         self.env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
                     "RECORDER_DIR": str(directory), "LIVE_CHECK_DIR": str(self.work),
-                    "LIVE_CHECK_POLL_SECONDS": "0"}
+                    "LIVE_CHECK_EVIDENCE_DIR": str(self.evidence), "LIVE_CHECK_POLL_SECONDS": "0"}
 
     def cloud(self, cluster):
         (self.dir / "cloud.json").write_text(
-            json.dumps({"cluster": cluster, "volume": False, "log_group": False}))
+            json.dumps({"cluster": cluster, "volume": False, "log_group": False, "groups": False}))
 
     def state(self):
         return json.loads((self.dir / "cloud.json").read_text())
@@ -135,7 +154,7 @@ def check(tmp_path):
 
 
 def _assert_nothing_left(check):
-    assert check.state() == {"cluster": False, "volume": False, "log_group": False}
+    assert check.state() == {"cluster": False, "volume": False, "log_group": False, "groups": False}
     assert not check.work.exists(), "the Terraform state is only dropped once nothing is left"
 
 
@@ -145,7 +164,40 @@ def test_a_passing_check_builds_probes_and_leaves_nothing(check):
     order = [line.split()[0] + " " + word for line in check.calls()
              for word in ("apply", "--evidence-dir", "destroy")
              if word in line.split() and line.split()[0] in ("terraform", "uv")]
-    assert order == ["terraform apply", "uv --evidence-dir", "terraform destroy"]
+    assert order == ["terraform apply", "uv --evidence-dir", "terraform destroy", "terraform destroy"]
+    _assert_nothing_left(check)
+
+
+def test_every_application_it_waits_for_is_declared(check):
+    # The recorder calls any name Healthy, and a cluster does not: on 2026-12-28 the script waited 40
+    # minutes for "gateway-api", which no manifest declares, and never reached the browser check.
+    declared = set()
+    for path in glob.glob(APPLICATIONS):
+        with open(path, encoding="utf-8") as f:
+            declared |= {doc["metadata"]["name"] for doc in yaml.safe_load_all(f)
+                         if doc and doc["kind"] == "Application"}
+    assert check("run").returncode == 0
+    awaited = {line.split()[3] for line in check.calls("kubectl", "get", "application")}
+    assert {"loki", "tempo", "agentgateway-runtime"} <= awaited
+    assert awaited <= declared, f"no manifest declares {sorted(awaited - declared)}"
+
+
+def test_the_controllers_security_groups_go_before_the_vpc_does(check):
+    # They hold the VPC, and Terraform retries a held VPC for 20 minutes before it gives up.
+    assert check("run").returncode == 0
+    steps = [line for line in check.calls() if "destroy" in line.split() or "delete-security-group" in line]
+    assert len(steps) == 3, steps
+    assert "-target=module.eks" in steps[0]
+    assert "delete-security-group" in steps[1]
+    assert "destroy" in steps[2] and "-target" not in steps[2]
+
+
+@pytest.mark.parametrize("fail, kept", [("", "result.json"), ("probe", "failed.png")])
+def test_the_browser_evidence_outlives_the_cluster(check, fail, kept):
+    result = check("run", fail=fail)
+    files = list(check.evidence.glob(f"*/{kept}"))
+    assert len(files) == 1, result.stderr
+    assert str(files[0].parent) in result.stderr
     _assert_nothing_left(check)
 
 

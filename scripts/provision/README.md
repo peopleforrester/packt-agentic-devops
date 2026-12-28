@@ -21,7 +21,7 @@ event lifecycle in order.
 | `fleet/sweep.sh` | Orphan sweep: load balancers, volumes, security groups terraform does not own. |
 | `fleet/tests/` | L1–L6 assertions plus `run-gate.sh <s1\|s2\|s3>`, the stage gate. |
 | `fleet/cleanup-log-groups.sh` | Deletes orphaned EKS log groups after teardown. |
-| `live-check/gateway-trace-link.sh` | Builds one throwaway cluster, checks in a browser that a gateway access-log line opens its Tempo trace and back, and removes the cluster. `run` does all three; `down` finishes a run that was killed. It changes a cluster, so an unattended run hands it to a hecaton tier (`decisions.md`, question 4207). |
+| `live-check/gateway-trace-link.sh` | Builds one throwaway cluster, checks in a browser that a gateway access-log line opens its Tempo trace and back, and removes the cluster. `run` does all three; `down` finishes a run that was killed. The screenshots and the result stay in `LIVE_CHECK_EVIDENCE_DIR` (default `tmp/gateway-trace-link-evidence/`). It changes a cluster, so an unattended run hands it to a hecaton tier (`decisions.md`, question 4207). |
 | `router/` | Caddy service mapping `studentN.packt.ai-enhanced-devops.com` to that cluster's NLB. |
 | `distribution/` | The Flask app that hands a cluster's credentials to each student by email. |
 | `dev-cluster/` | A throwaway single cluster for validating the platform. NOT part of the fleet. |
