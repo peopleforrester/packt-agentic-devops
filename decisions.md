@@ -423,3 +423,20 @@ Answer: three things.
 Decided by: hecaton's run on #93, from the custodian tier's account of the attempt.
 
 What it changes: `tests/test_gateway_trace_link_check.py` fails when the script waits for a name no manifest under `solution/platform` declares. The attempt did show half of the link on a live build. `gateway-audit-log` reported Accepted, a line in Loki from the demo agent's request carried `trace_id` as structured metadata, and Tempo returned the trace with that ID. The Grafana links in both directions are still unseen on a cluster.
+
+## The check of the publisher's patched tree reports every failure from one cluster (issue #127)
+
+Date: 2026-12-28
+
+Question: `scripts/provision/live-check/publisher-book-print.sh` makes about 20 checks on a cluster that takes over an hour to build. Does it stop at the first failure, as the trace-link check does?
+
+Answer: no. A step that everything after it needs, such as the Terraform apply or the Gitea seed, stops the run. A failed check is recorded, the rest still run, and the run exits nonzero at the end. The three attempts on #93 each found one defect and each needed a new cluster.
+
+- A skipped test fails its gate, and so does a gate that ran no tests.
+- The script refuses to start when the publisher's `main` is no longer `1131e55`, because the series was written for that commit.
+- It restarts the Argo CD controller once if an Application reports `unable to resolve parseableType`, which is what `publisher-patches/argo-cd-controller-restart-note.patch` tells readers to do, and it logs that it did.
+- The audit lines it ships to Loki are its own calls, written through the publisher's `.claude/hooks/audit.sh`.
+
+Decided by: hecaton's run on #127.
+
+What it changes: the build, wait and teardown code moved from `gateway-trace-link.sh` to `throwaway-cluster.sh`, which both scripts source. No cluster has run the script. On 2026-12-28 it ran against a real clone with the real series and the publisher's real shell scripts, with the cloud tools and the test results recorded, and printed tree `657219183083b2707783802f6f6fa75d83268bf4`.
