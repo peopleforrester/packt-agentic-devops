@@ -1,0 +1,75 @@
+# ABOUTME: Checks publisher-patches/README.md against the patches beside it: one table row per patch, and
+# ABOUTME: a series block for issue #65 that applies without the held prompt library and errata patch.
+#
+# prompt-library-and-errata.patch waits for Michael to read it (#68). A series patch that edits the
+# same two files cannot be applied before it, which is how the book-print patches came to be held up
+# with it (#126). These checks need no network. Applying the series to the publisher's main does, and
+# publisher-patches/README.md gives the commands.
+import glob
+import os
+import re
+
+from conftest import REPO_ROOT
+
+PATCH_DIR = os.path.join(REPO_ROOT, "publisher-patches")
+README = os.path.join(PATCH_DIR, "README.md")
+SERIES_BLOCK = re.compile(r"^```series\n(.*?)^```$", re.MULTILINE | re.DOTALL)
+TABLE_ROW = re.compile(r"^\| `([^`]+\.patch)` \|", re.MULTILINE)
+CHANGED_FILE = re.compile(r"^diff --git a/(\S+) b/", re.MULTILINE)
+HELD_FILES = {"README.md", "prompts/prompt-library.md"}
+# What the series makes untrue: the errata rows it fixes, and the prompt library's note that
+# Alertmanager runs without a claim.
+FIXED_BY_THE_SERIES = re.compile(
+    r"^\+(\| 80, 82, 84, 91 \||\| 230 \||.*Alertmanager has no PVC|.*missing Alertmanager claim"
+    r"|.*no Alertmanager$).*",
+    re.MULTILINE,
+)
+
+
+def _read(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _patches():
+    return sorted(os.path.basename(path) for path in glob.glob(os.path.join(PATCH_DIR, "*.patch")))
+
+
+def _series():
+    blocks = SERIES_BLOCK.findall(_read(README))
+    assert len(blocks) == 1, f"publisher-patches/README.md has {len(blocks)} series blocks, not one"
+    return blocks[0].split()
+
+
+def test_every_patch_has_one_table_row():
+    assert sorted(TABLE_ROW.findall(_read(README))) == _patches()
+
+
+def test_the_series_names_patches_that_exist_once_each():
+    series = _series()
+    assert len(series) == len(set(series)), f"the series names a patch twice: {series}"
+    missing = [name for name in series if name not in _patches()]
+    assert not missing, f"the series names patches that are not here: {missing}"
+
+
+def test_every_book_print_patch_is_in_the_series():
+    left_out = [name for name in _patches() if name.startswith("book-print-") and name not in _series()]
+    assert not left_out, f"book-print patches missing from the series: {left_out}"
+
+
+def test_the_series_leaves_the_held_files_alone():
+    offenders = {
+        name: sorted(HELD_FILES.intersection(CHANGED_FILE.findall(_read(os.path.join(PATCH_DIR, name)))))
+        for name in _series()
+    }
+    offenders = {name: files for name, files in offenders.items() if files}
+    assert not offenders, f"series patches edit files the held patch owns: {offenders}"
+
+
+def test_no_patch_adds_errata_the_series_fixes():
+    offenders = [
+        f"{name}: {match.group(0)[:80]}"
+        for name in _patches()
+        for match in FIXED_BY_THE_SERIES.finditer(_read(os.path.join(PATCH_DIR, name)))
+    ]
+    assert not offenders, "a patch states a defect the series fixes:\n" + "\n".join(offenders)

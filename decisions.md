@@ -366,3 +366,15 @@ Answer: the modules stay where the lock was made, each named by one exact versio
 Decided by: hecaton's run on #93, from the two corrections the custodian tier named after the failed run.
 
 What it changes: from a fresh clone, `terraform init` installs the locked providers and leaves the lock file as committed, and a read-only plan against the `accen-dev` account lists 63 resources to add. That is the number the earlier throwaway cluster was destroyed with. `tests/test_gateway_trace_link_check.py` fails on a version range in that root. The check also removes its work directory when `terraform init` fails. The link is still unseen on a cluster until the script has run.
+
+## The issue #65 series no longer waits for the prompt library and errata patch (issue #126)
+
+Date: 2026-12-28
+
+Question: `book-print-alertmanager-gp3-volume.patch` and `book-print-gitea-token-secret.patch` edited errata rows and prompt library sentences that only `prompt-library-and-errata.patch` adds, and that patch waits for Michael to read it (#68). Which patch owns those edits?
+
+Answer: `prompt-library-and-errata.patch` does. The two book-print patches change no prose, and the errata patch goes on after the series without the rows for pages 80, 82, 84 and 91 and for page 230 and without the statements that Alertmanager has no claim. Its errata section now has 65 rows where the issue #68 entry above says 67. The rest of its wording is unchanged.
+
+Decided by: the instructions in #126, carried out by hecaton's run on it.
+
+What it changes: eleven patches make the series for #65, and the `series` block in `publisher-patches/README.md` is the one list of them and their order. `tests/test_publisher_patches.py` fails if a series patch edits the publisher's `README.md` or `prompts/prompt-library.md`, or if a patch brings back a row the series fixes. If the errata patch were pushed first, the publisher's `main` would carry those two defects with no erratum for them, so the README puts the series first.

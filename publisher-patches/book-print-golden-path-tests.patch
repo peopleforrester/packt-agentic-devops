@@ -1,4 +1,4 @@
-From 2a5728d85d4edee21b637e22f7c855b4a14bad3c Mon Sep 17 00:00:00 2001
+From f901cd82ffa3ef6db1e47a163f6bf4bc651a7298 Mon Sep 17 00:00:00 2001
 From: hecaton <hecaton@localhost>
 Date: Mon, 28 Dec 2026 07:46:15 +0100
 Subject: [PATCH 5/5] Ship the Chapter 9 golden-path tests page 235 says are
@@ -144,10 +144,10 @@ index 90fa442..3cd7a93 100644
                # The agentgateway audit policy sends access logs here over OTLP. Without this
                # entry the chart's default logs pipeline applies, whose only exporter is debug,
 diff --git a/solution/platform/2-ai-plane/kagent/application.yaml b/solution/platform/2-ai-plane/kagent/application.yaml
-index 7406823..c6ad111 100644
+index d0ba43c..f2bdf9a 100644
 --- a/solution/platform/2-ai-plane/kagent/application.yaml
 +++ b/solution/platform/2-ai-plane/kagent/application.yaml
-@@ -57,6 +57,15 @@ spec:
+@@ -54,6 +54,15 @@ spec:
          #
          # kagent exports natively, so this is the path that works. The annotation stays because a
          # Kyverno policy requires it, but it is not what produces the traces.

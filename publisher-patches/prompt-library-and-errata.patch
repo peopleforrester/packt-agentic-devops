@@ -1,4 +1,4 @@
-From b95f90d5ffc25794cbefcf05407cf464b75128c7 Mon Sep 17 00:00:00 2001
+From e32ff50cee60070c330382c73680877b7f373ce1 Mon Sep 17 00:00:00 2001
 From: hecaton <hecaton@localhost>
 Date: Mon, 28 Dec 2026 04:51:09 +0100
 Subject: [PATCH] Finish the prompt library for Chapters 4 and 5, and add the
@@ -10,7 +10,7 @@ written as read-only checks and the phase tests because Chapter 3's cascade
 already deploys both planes, and it names Claude Code throughout. The README
 says the book builds the platform with Claude Code and where the prompts are.
 
-The README also gains an Errata section: 67 corrections to the first
+The README also gains an Errata section: 65 corrections to the first
 edition by chapter and page, and how to report another one.
 
 The errata quote the printed book, including two file names and one line of
@@ -18,14 +18,14 @@ test output that match no path here, and the audit hook's printed fallback
 identity. The path and vocabulary checks exempt those exact quotes in the
 README and nothing else.
 ---
- README.md                       | 133 +++++++++++++++++++++++++
- prompts/prompt-library.md       | 166 +++++++++++++++++++++++++++-----
+ README.md                       | 131 ++++++++++++++++++++++++++
+ prompts/prompt-library.md       | 162 +++++++++++++++++++++++++++-----
  tests/test_no_dangling_paths.py |  11 ++-
  tests/test_no_leaked_context.py |   9 ++
- 4 files changed, 294 insertions(+), 25 deletions(-)
+ 4 files changed, 288 insertions(+), 25 deletions(-)
 
 diff --git a/README.md b/README.md
-index 9c0fa49..054c701 100644
+index 9c0fa49..db9b1ac 100644
 --- a/README.md
 +++ b/README.md
 @@ -116,6 +116,11 @@ You need an EKS cluster, an agentic CLI on your own plan, and the prerequisites
@@ -40,7 +40,7 @@ index 9c0fa49..054c701 100644
  Each phase has a test that tells you whether it actually landed, in [`tests/`](tests), named for the
  phase it gates. Run `pytest` for the checks that need no cluster; set `KUBECONFIG_FILE` and
  `EXPECTED_CONTEXT` for the ones that do. Those two variables are deliberate: nothing here reads your
-@@ -152,6 +157,134 @@ Where something is broken or unfinished, it is labelled at the point it matters
+@@ -152,6 +157,132 @@ Where something is broken or unfinished, it is labelled at the point it matters
  collected in a status page. Tempo keeps no volume and says so in its own manifest; the prompt-guard
  annotation the policy requires does not produce the traces and says so where it is set.
  
@@ -93,7 +93,6 @@ index 9c0fa49..054c701 100644
 +| Page | What the book says | Correction | Severity |
 +|---|---|---|---|
 +| 73 | Figure 4.1 draws Producers, Collector, Prometheus, Loki and Tempo in one row, as though each signal passes through every store in turn. | The Collector routes each signal to its own backend rather than passing one signal through every store. Prometheus gets its metrics by scraping, as page 79 says. Read the three stores as side by side. | output or wording |
-+| 80, 82, 84, 91 | "gp3-backed Prometheus and Alertmanager" (Figure 4.2); "The workshop gives both gp3-backed PersistentVolumeClaims and tests that the claims are Bound" (82); Alertmanager "gp3 PVC" (Table 4.1); "We added persistent Prometheus and Alertmanager storage" (91) | In this build only Prometheus gets a gp3-backed PersistentVolumeClaim. Alertmanager has no persistent volume: its data directory is an emptyDir and is lost when the pod restarts. `test_prometheus_and_alertmanager_pvcs_bound` passes on the Prometheus claim alone. To persist Alertmanager, set `alertmanager.alertmanagerSpec.storage` with a `volumeClaimTemplate` in the kube-prometheus-stack values. | output or wording |
 +| 81 | The `-o custom-columns='DESIRED:...,AVAILABLE:...'` argument is broken across lines after `custom-` and inside `AVAILABLE`. | Type the argument on one line: `-o custom-columns='DESIRED:.status.desiredNumberScheduled,READY:.status.numberReady,AVAILABLE:.status.numberAvailable'` | output or wording |
 +| 82 | `curl -fsS http://127.0.0.1:9090/api/v1/targets \| jq '[.data.activeTargets[] \| {job: .labels.job, health}]'`, with no expected output | That lists every target and does not answer the question. Use `curl -fsS http://127.0.0.1:9090/api/v1/targets \| jq -r '[.data.activeTargets[].labels.job] \| unique \| map(select(test("scheduler\|controller-manager\|etcd")))'`. Expected output: `[]`. An empty list proves the disable fields rendered. Dropping the `map(select(...))` shows every job, each of which should report up. | breaks a step |
 +| 87 | Figure 4.3 shows the trace being retrieved by ID. | The phase test does not fetch the trace by ID. It searches Tempo with `{ resource.service.name = "phase2-probe" }`. Read that box as "Search by service name". | output or wording |
@@ -155,7 +154,6 @@ index 9c0fa49..054c701 100644
 +|---|---|---|---|
 +| 213 | "including the idea that an Agent CRD automatically gives us a same-named Kubernetes Service" | "including the port the workshop route used to reach each agent's own Service". The kagent controller does create a same-named Service, as the chapter shows on page 224. | output or wording |
 +| 218 | "Filtering on the manifests directory keeps the generator honest without requiring a file the template does not write. Argo CD reads every manifest in that directory." | The template does write `manifests/kustomization.yaml`. "`manifests/kustomization.yaml` names the manifests Argo CD applies, so a file added to `manifests/` changes nothing until it is listed there." | output or wording |
-+| 230 | `tokenRef:` `secretName: gitea-token` | `secretName: gitea-scm-token`. The book never creates a `gitea-token` Secret; the Gitea seed job writes `gitea-scm-token` into the `argocd` namespace. | breaks a step |
 +| 231 | "a repository qualifies only when it contains the exact Kustomize entry point expected by Argo CD" | "a repository qualifies only when it contains the `manifests` directory that Argo CD syncs" | output or wording |
 +| 232 | 'The phrase "contains a Kustomization" is not enough.' | 'The phrase "contains a manifests directory" is not enough.' | output or wording |
 +| 232 | `kubectl get application -n Argo CD \` | `kubectl get application -n argocd \` | breaks a step |
@@ -176,7 +174,7 @@ index 9c0fa49..054c701 100644
  
  MIT. See [`LICENSE`](LICENSE).
 diff --git a/prompts/prompt-library.md b/prompts/prompt-library.md
-index 9e91268..ed0b8c1 100644
+index 9e91268..108af6e 100644
 --- a/prompts/prompt-library.md
 +++ b/prompts/prompt-library.md
 @@ -1,24 +1,29 @@
@@ -236,7 +234,7 @@ index 9e91268..ed0b8c1 100644
  Backstage.
  
  **What usually goes wrong:** image pulls delay a wave. Backstage is last and slowest. A component
-@@ -70,7 +75,120 @@ flaps Progressing before it settles Healthy.
+@@ -70,7 +75,116 @@ flaps Progressing before it settles Healthy.
  
  **What to do:** give it time. The sync waves are ordered deliberately, and a component that is
  Progressing is not a component that is broken. Open Backstage in a browser yourself once it is
@@ -265,17 +263,13 @@ index 9e91268..ed0b8c1 100644
 +`kubectl run`, which is on neither list, so Claude Code asks first. Approve it when it only reads.
 +
 +**What usually goes wrong:** the five observability Applications are Synced and Healthy, and that
-+is reported as the plane working. Or Claude Code finds a Bound Prometheus claim and no Alertmanager
-+claim. Or the missing scheduler, controller-manager and etcd scrape targets are reported as a
-+fault.
++is reported as the plane working. Or the missing scheduler, controller-manager and etcd scrape
++targets are reported as a fault.
 +
 +**What to do:** Healthy means the controllers created their resources, not that a signal arrives;
-+the next prompt checks that. The missing Alertmanager claim is this build, not your cluster: the
-+phase spec lists both claims, but Alertmanager has no PVC. Its data directory is an `emptyDir`,
-+lost when the pod restarts, and `test_prometheus_and_alertmanager_pvcs_bound` passes on the
-+Prometheus claim alone. The control-plane targets are disabled on purpose, because the EKS control
-+plane is managed and cannot be scraped. If Claude Code asks to apply or patch anything to make a
-+check pass, decline: nothing in this prompt changes the cluster.
++the next prompt checks that. The control-plane targets are disabled on purpose, because the EKS
++control plane is managed and cannot be scraped. If Claude Code asks to apply or patch anything to
++make a check pass, decline: nothing in this prompt changes the cluster.
 +
 +### Send a trace and find it
 +
@@ -358,7 +352,7 @@ index 9e91268..ed0b8c1 100644
  
  ---
  
-@@ -102,8 +220,8 @@ with a message about hostnames.
+@@ -102,8 +216,8 @@ with a message about hostnames.
  **A good response** traces the path and names where the prompt-guard and audit policies sit. The
  point is that the agent's traffic passes through the gateway rather than around it.
  
@@ -369,7 +363,7 @@ index 9e91268..ed0b8c1 100644
  
  **What to do:** an agent that calls the model directly bypasses every control this plane installs,
  and the platform would then certify guardrails nothing traverses. If the explanation skips the
-@@ -136,7 +254,7 @@ shape:
+@@ -136,7 +250,7 @@ shape:
    require-llm-guard-reference policy
  
  It commits to Git and ArgoCD reconciles it. An agent, declared as a Kubernetes resource, deployed by
@@ -378,7 +372,7 @@ index 9e91268..ed0b8c1 100644
  
  **What usually goes wrong:** all of it from stale training data. `v1alpha1` instead of `v1alpha2`.
  `systemPrompt` instead of `systemMessage`. The field not nested under `spec.declarative`. A real
-@@ -144,7 +262,7 @@ external provider instead of the vLLM ModelConfig. `baseUrl` pointed at the wron
+@@ -144,7 +258,7 @@ external provider instead of the vLLM ModelConfig. `baseUrl` pointed at the wron
  
  **What to do:** the known-good artifact is at
  `solution/platform/2-ai-plane/demo-agent/manifests/demo-agent.yaml`. Diff against it rather than
@@ -387,7 +381,7 @@ index 9e91268..ed0b8c1 100644
  explicitly; the rest usually follows.
  
  ### Have the agent call an MCP server through the gateway
-@@ -191,7 +309,7 @@ committed fixture rather than tuning until it passes.
+@@ -191,7 +305,7 @@ committed fixture rather than tuning until it passes.
  described as current but unstable, because the conventions are Development grade.
  
  **What usually goes wrong:** there is no trace, because agent tracing is off by default in the
@@ -396,7 +390,7 @@ index 9e91268..ed0b8c1 100644
  
  **What to do:** `otel.tracing.enabled` is the switch that works. The annotation that looks like it
  should enable tracing does not, because the agent is a Go binary and no `Instrumentation` resource
-@@ -208,8 +326,8 @@ exists. Spans are named for their operation and target, like `invoke_agent platf
+@@ -208,8 +322,8 @@ exists. Spans are named for their operation and target, like `invoke_agent platf
  > Send one inference request to the vLLM model through its OpenAI-compatible endpoint and show
  > me the response.
  
@@ -407,7 +401,7 @@ index 9e91268..ed0b8c1 100644
  
  **What usually goes wrong:** the InferenceService sits `Ready=False` with "Predictor ingress not
  created" while the predictor is running and serving perfectly well.
-@@ -258,7 +376,7 @@ annotation size.
+@@ -258,7 +372,7 @@ annotation size.
  
  ### Fire the golden path
  
@@ -416,7 +410,7 @@ index 9e91268..ed0b8c1 100644
  
  **Prompt:**
  > Through the Backstage portal, request a new agent: fill the form and submit. Then watch the
-@@ -286,8 +404,8 @@ This is the second sanctioned use of mutating `kubectl`.
+@@ -286,8 +400,8 @@ This is the second sanctioned use of mutating `kubectl`.
  > agent fixture (no LLM Guard reference) and show Kyverno denying it.
  
  **A good response** turns on enforce mode, then applies the violating fixture. Two controls fire in
@@ -427,7 +421,7 @@ index 9e91268..ed0b8c1 100644
  
  **What usually goes wrong:** the policy is still in audit, so the resource is admitted, or the
  fixture used does not actually violate anything.
-@@ -301,9 +419,9 @@ violating fixture next to it. The denial is deterministic.
+@@ -301,9 +415,9 @@ violating fixture next to it. The denial is deterministic.
  > Run the Loki query that shows every action in this cluster attributed to a named agent
  > identity, including this Claude Code session's own actions from the audit hook.
  

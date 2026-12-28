@@ -1,4 +1,4 @@
-From 51cca15f1871722b56a807d98c5daf89cf90ea9e Mon Sep 17 00:00:00 2001
+From 5c7e4ef215e0b2f5485678268d19356f4324fee9 Mon Sep 17 00:00:00 2001
 From: hecaton <hecaton@localhost>
 Date: Wed, 16 Dec 2026 13:06:31 -0500
 Subject: [PATCH 2/5] Give Alertmanager the gp3 volume the phase 2 spec and the
@@ -14,56 +14,12 @@ It now gets a 2Gi ReadWriteOnce claim on gp3. The phase 2 gate required one
 Bound claim between the two names and passed on Prometheus's alone; it now
 requires a claim per component, matched by the operator's prefix, because
 every claim also carries the release name kube-prometheus-stack.
-
-The errata row for pages 80, 82, 84 and 91 and the prompt library's note about
-the missing claim go with it, because both described the emptyDir.
 ---
- README.md                                         |  1 -
- prompts/prompt-library.md                         | 14 +++++---------
  .../kube-prometheus-stack/application.yaml        | 13 +++++++++++++
  tests/test_matches_print.py                       | 15 ++++++++++++++-
  tests/test_phase_2_observability.py               |  8 ++++++++
- 5 files changed, 40 insertions(+), 11 deletions(-)
+ 3 files changed, 35 insertions(+), 1 deletion(-)
 
-diff --git a/README.md b/README.md
-index bc7d202..f35ec90 100644
---- a/README.md
-+++ b/README.md
-@@ -208,7 +208,6 @@ Found a mistake? Open an issue on this repository with the page (or the chapter
- | Page | What the book says | Correction | Severity |
- |---|---|---|---|
- | 73 | Figure 4.1 draws Producers, Collector, Prometheus, Loki and Tempo in one row, as though each signal passes through every store in turn. | The Collector routes each signal to its own backend rather than passing one signal through every store. Prometheus gets its metrics by scraping, as page 79 says. Read the three stores as side by side. | output or wording |
--| 80, 82, 84, 91 | "gp3-backed Prometheus and Alertmanager" (Figure 4.2); "The workshop gives both gp3-backed PersistentVolumeClaims and tests that the claims are Bound" (82); Alertmanager "gp3 PVC" (Table 4.1); "We added persistent Prometheus and Alertmanager storage" (91) | In this build only Prometheus gets a gp3-backed PersistentVolumeClaim. Alertmanager has no persistent volume: its data directory is an emptyDir and is lost when the pod restarts. `test_prometheus_and_alertmanager_pvcs_bound` passes on the Prometheus claim alone. To persist Alertmanager, set `alertmanager.alertmanagerSpec.storage` with a `volumeClaimTemplate` in the kube-prometheus-stack values. | output or wording |
- | 81 | The `-o custom-columns='DESIRED:...,AVAILABLE:...'` argument is broken across lines after `custom-` and inside `AVAILABLE`. | Type the argument on one line: `-o custom-columns='DESIRED:.status.desiredNumberScheduled,READY:.status.numberReady,AVAILABLE:.status.numberAvailable'` | output or wording |
- | 82 | `curl -fsS http://127.0.0.1:9090/api/v1/targets \| jq '[.data.activeTargets[] \| {job: .labels.job, health}]'`, with no expected output | That lists every target and does not answer the question. Use `curl -fsS http://127.0.0.1:9090/api/v1/targets \| jq -r '[.data.activeTargets[].labels.job] \| unique \| map(select(test("scheduler\|controller-manager\|etcd")))'`. Expected output: `[]`. An empty list proves the disable fields rendered. Dropping the `map(select(...))` shows every job, each of which should report up. | breaks a step |
- | 87 | Figure 4.3 shows the trace being retrieved by ID. | The phase test does not fetch the trace by ID. It searches Tempo with `{ resource.service.name = "phase2-probe" }`. Read that box as "Search by service name". | output or wording |
-diff --git a/prompts/prompt-library.md b/prompts/prompt-library.md
-index 7a1570d..2b71ad1 100644
---- a/prompts/prompt-library.md
-+++ b/prompts/prompt-library.md
-@@ -99,17 +99,13 @@ without a pause. Asking Grafana for its datasources needs a request from inside
- `kubectl run`, which is on neither list, so Claude Code asks first. Approve it when it only reads.
- 
- **What usually goes wrong:** the five observability Applications are Synced and Healthy, and that
--is reported as the plane working. Or Claude Code finds a Bound Prometheus claim and no Alertmanager
--claim. Or the missing scheduler, controller-manager and etcd scrape targets are reported as a
--fault.
-+is reported as the plane working. Or the missing scheduler, controller-manager and etcd scrape
-+targets are reported as a fault.
- 
- **What to do:** Healthy means the controllers created their resources, not that a signal arrives;
--the next prompt checks that. The missing Alertmanager claim is this build, not your cluster: the
--phase spec lists both claims, but Alertmanager has no PVC. Its data directory is an `emptyDir`,
--lost when the pod restarts, and `test_prometheus_and_alertmanager_pvcs_bound` passes on the
--Prometheus claim alone. The control-plane targets are disabled on purpose, because the EKS control
--plane is managed and cannot be scraped. If Claude Code asks to apply or patch anything to make a
--check pass, decline: nothing in this prompt changes the cluster.
-+the next prompt checks that. The control-plane targets are disabled on purpose, because the EKS
-+control plane is managed and cannot be scraped. If Claude Code asks to apply or patch anything to
-+make a check pass, decline: nothing in this prompt changes the cluster.
- 
- ### Send a trace and find it
- 
 diff --git a/solution/platform/1-foundation/kube-prometheus-stack/application.yaml b/solution/platform/1-foundation/kube-prometheus-stack/application.yaml
 index 7504c8d..a40f3da 100644
 --- a/solution/platform/1-foundation/kube-prometheus-stack/application.yaml
