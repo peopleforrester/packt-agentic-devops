@@ -20,7 +20,10 @@ pass. If the current context does not contain `EXPECTED_CONTEXT`, the run aborts
 touching anything.
 
 The cluster-free tests in this directory are the Test command, `bash scripts/run-tests.sh`,
-which leaves every `test_phase_*.py` file out of collection.
+which leaves every `test_phase_*.py` file and `network/` out of collection.
+
+The tests in `network/` need the Terraform registry and no cluster. They are the E2E command,
+`bash scripts/run-network-tests.sh`. They clone the last commit, so commit before running them.
 
 ## Markers
 

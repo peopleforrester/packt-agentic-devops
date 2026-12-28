@@ -520,3 +520,15 @@ Answer: the patch changes. That hunk now has two lines of context on each side, 
 Decided by: hecaton's run on #136.
 
 What it changes: the login fix can be pushed to the publisher before the rest of the series. A patch regenerated with plain `git format-patch` gets three lines of context back and has to be trimmed again. Every other patch the README says applies to `1131e55` alone was tried in a fresh clone the same day, and each one did.
+
+## A network test command, declared as the E2E command (issue #137)
+
+Date: 2026-12-28
+
+Question: the test that runs `terraform init` in a fresh clone needs the Terraform registry. The Test command runs only tests that pass everywhere, and `scripts/run-e2e-tests.sh` refuses to start without a cluster. Where does this test run?
+
+Answer: in `tests/network/`, run by `scripts/run-network-tests.sh`, which AGENTS.md now declares as the `E2E command:`. Question 552 removed that line because the gate host has no cluster. This command needs terraform and the network, which the gate host has. The phase gates stay a manual step.
+
+Decided by: hecaton's run on #137.
+
+What it changes: the gate from staging to main runs the network tests, where it ran the Test command a second time. The Test command still runs on every change and in CI. A registry outage now stops a promotion until the registry answers. Each root downloads its providers again, over 800 MB unpacked, and the test deletes them when it ends.
