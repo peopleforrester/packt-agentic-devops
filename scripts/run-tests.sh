@@ -9,10 +9,11 @@
 #
 # The phase gates (tests/test_phase_*.py) need a live cluster, so they are left out of collection
 # here and run by hand through scripts/run-e2e-tests.sh. Without a cluster they fail, never skip.
+# The tests in tests/network/ need the Terraform registry, and scripts/run-network-tests.sh runs them.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-uv run --with pytest --with pyyaml --with jsonschema --with requests python -m pytest -q --ignore-glob='tests/test_phase_*.py'
+uv run --with pytest --with pyyaml --with jsonschema --with requests python -m pytest -q --ignore-glob='tests/test_phase_*.py' --ignore=tests/network
 uv run --directory scripts/provision/distribution --frozen pytest

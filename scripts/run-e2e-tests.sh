@@ -2,8 +2,8 @@
 # ABOUTME: Runs the phase gate tests against a live cluster, by hand after a build. It refuses to
 # ABOUTME: run without a cluster instead of passing on skipped tests.
 #
-# AGENTS.md declares no E2E command: the gate host has no cluster, so these run by hand (see
-# decisions.md, question 552).
+# This is not the E2E command AGENTS.md declares: the gate host has no cluster, so these run by hand
+# (see decisions.md, question 552). The declared one is scripts/run-network-tests.sh.
 #
 # Without KUBECONFIG_FILE every cluster-bound test fails, so this checks up front and says why once
 # instead of once per test. tests/conftest.py aborts when the current context does not contain
@@ -18,4 +18,4 @@ if [[ -z "${KUBECONFIG_FILE:-}" || -z "${EXPECTED_CONTEXT:-}" ]]; then
     exit 1
 fi
 
-uv run --with pytest --with pyyaml --with jsonschema --with requests python -m pytest -q tests/
+uv run --with pytest --with pyyaml --with jsonschema --with requests python -m pytest -q tests/ --ignore=tests/network

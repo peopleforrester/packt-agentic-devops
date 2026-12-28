@@ -5,6 +5,7 @@
 # reported 42 skipped phase gate tests and a manual gate run with no cluster could exit 0
 # (packt-agentic-devops#64). The phase gates are now split out by file instead: scripts/run-tests.sh
 # leaves tests/test_phase_*.py out of collection, and scripts/run-e2e-tests.sh runs them by hand.
+# tests/network/ needs the Terraform registry, so only scripts/run-network-tests.sh collects it.
 import glob
 import os
 import shlex
@@ -58,6 +59,15 @@ def test_phase_gate_runner_still_collects_every_phase_gate():
     collected = _collected_files(_root_pytest_args("run-e2e-tests.sh"))
     missing = _test_files("test_phase_*.py") - collected
     assert not missing, "scripts/run-e2e-tests.sh no longer collects: " + ", ".join(sorted(missing))
+
+
+def test_only_the_network_runner_collects_the_network_tests():
+    network = _test_files(os.path.join("network", "test_*.py"))
+    assert network, "no tests/network/test_*.py found; the split below would prove nothing"
+    assert _collected_files(_root_pytest_args("run-network-tests.sh")) == network
+    for script in ("run-tests.sh", "run-e2e-tests.sh"):
+        collected = _collected_files(_root_pytest_args(script))
+        assert not collected & network, f"scripts/{script} collects tests that need the network"
 
 
 def test_cluster_helper_fails_without_a_kubeconfig(monkeypatch):
