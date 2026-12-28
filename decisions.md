@@ -456,3 +456,15 @@ Answer: no. A step that everything after it needs, such as the Terraform apply o
 Decided by: hecaton's run on #127.
 
 What it changes: the build, wait and teardown code moved from `gateway-trace-link.sh` to `throwaway-cluster.sh`, which both scripts source. No cluster has run the script. On 2026-12-28 it ran against a real clone with the real series and the publisher's real shell scripts, with the cloud tools and the test results recorded, and printed tree `657219183083b2707783802f6f6fa75d83268bf4`.
+
+## The student cluster and lab VPC roots pin each module to one version (issue #124)
+
+Date: 2026-12-28
+
+Question: `terraform init` in `scripts/provision/cluster` failed from a fresh clone for the reason recorded under issue #93: the range `~> 21.0` took EKS module 21.31.0, which needs AWS provider 6.59, and the committed lock file holds 6.51.0. Does this root take EKS 21.23.0 and keep its lock, or move module and lock to the versions `dev-cluster` uses?
+
+Answer: EKS 21.23.0 with the lock unchanged. It is the last release that accepts the locked provider (21.24.0 needs 6.52). Pod Identity is 1.12.1, and the VPC module in `scripts/provision/lab-vpc` is 5.21.0, the last release of the 5.x line its range allowed. Issue #124 asks for the committed lock files to stay as they are, which rules out the `dev-cluster` versions.
+
+Decided by: hecaton's run on #124, from the two options the issue names.
+
+What it changes: from a fresh clone, `terraform init` and `terraform validate` succeed in both roots and leave the lock files as committed. No plan or apply has run with these versions. `dev-cluster` stays on EKS 21.24.2 and provider 6.55.0, so the throwaway cluster and the student clusters differ by one minor release of the EKS module. `tests/test_fleet_contract.py` fails on a version range in either root, and `versions.lock.md` lists the EKS module versions in use.

@@ -55,9 +55,13 @@ locals {
   azs = slice(data.aws_availability_zones.available.names, 0, 2)
 }
 
+# The registry module names one exact version. The committed lock file covers providers and not
+# modules, so a range lets a fresh clone take a module that needs a newer provider than the lock
+# allows, and terraform init refuses it. To move one, change it here, run terraform init -upgrade
+# and commit the lock with it.
 module "vpc" {
   source  = "terraform-aws-modules/vpc/aws"
-  version = "~> 5.0"
+  version = "5.21.0"
 
   name = "packt-lab-vpc"
   cidr = "10.0.0.0/16"
