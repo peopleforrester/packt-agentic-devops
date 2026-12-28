@@ -1,0 +1,501 @@
+From b95f90d5ffc25794cbefcf05407cf464b75128c7 Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Mon, 28 Dec 2026 04:51:09 +0100
+Subject: [PATCH] Finish the prompt library for Chapters 4 and 5, and add the
+ book's errata
+
+The prompt library had no entries for Chapters 4 and 5, and named the
+builder only as "your agent". It now has two entries for each chapter,
+written as read-only checks and the phase tests because Chapter 3's cascade
+already deploys both planes, and it names Claude Code throughout. The README
+says the book builds the platform with Claude Code and where the prompts are.
+
+The README also gains an Errata section: 67 corrections to the first
+edition by chapter and page, and how to report another one.
+
+The errata quote the printed book, including two file names and one line of
+test output that match no path here, and the audit hook's printed fallback
+identity. The path and vocabulary checks exempt those exact quotes in the
+README and nothing else.
+---
+ README.md                       | 133 +++++++++++++++++++++++++
+ prompts/prompt-library.md       | 166 +++++++++++++++++++++++++++-----
+ tests/test_no_dangling_paths.py |  11 ++-
+ tests/test_no_leaked_context.py |   9 ++
+ 4 files changed, 294 insertions(+), 25 deletions(-)
+
+diff --git a/README.md b/README.md
+index 9c0fa49..054c701 100644
+--- a/README.md
++++ b/README.md
+@@ -116,6 +116,11 @@ You need an EKS cluster, an agentic CLI on your own plan, and the prerequisites
+ [`docs/prerequisites.md`](docs/prerequisites.md). Point your agent at
+ [`spec/BUILD-SPEC.md`](spec/BUILD-SPEC.md) and let it build, one phase at a time.
+ 
++The book builds it with Claude Code, under the permissions and audit hooks in
++[`.claude/settings.json`](.claude/settings.json) that Chapter 2 sets up, and
++[`prompts/prompt-library.md`](prompts/prompt-library.md) gives the prompt for every build chapter
++from 3 to 10, with what a good response looks like and what to do when one goes wrong.
++
+ Each phase has a test that tells you whether it actually landed, in [`tests/`](tests), named for the
+ phase it gates. Run `pytest` for the checks that need no cluster; set `KUBECONFIG_FILE` and
+ `EXPECTED_CONTEXT` for the ones that do. Those two variables are deliberate: nothing here reads your
+@@ -152,6 +157,134 @@ Where something is broken or unfinished, it is labelled at the point it matters
+ collected in a status page. Tempo keeps no volume and says so in its own manifest; the prompt-guard
+ annotation the policy requires does not produce the traces and says so where it is set.
+ 
++## Errata
++
++These corrections apply to the first edition of *Agentic DevOps with Claude Code*. Each row gives the page, what the book prints, and what to type or read instead. Security corrections are listed first in their chapter. A row marked **clarification** is printed text that works as written but differs from what this repository ships.
++
++Found a mistake? Open an issue on this repository with the page (or the chapter and heading), what the book says, and what you saw instead. Packt's errata form, linked from the book's preface, reaches the publisher. A report is a proposal, not an accepted correction: it is listed here once it has been checked against the book and this repository, within 30 days of the report.
++
++### Preface
++
++| Page | What the book says | Correction | Severity |
++|---|---|---|---|
++| xxv | "33-component" and "33 product names" | Read both as 30+. | output or wording |
++
++### Chapter 1
++
++| Page | What the book says | Correction | Severity |
++|---|---|---|---|
++| 3, 4 | "30 pinned components and 33 discrete capabilities"; "Those entries deliver 33 discrete capabilities" | The counting rule on page 4 gives 38 capabilities: 28 single-capability entries, plus five for Backstage and five for kube-prometheus-stack. Read 38 wherever the chapter gives 33. | output or wording |
++| 9 | Figure 1.2 draws Backstage in the Self-service band, and GitOps, policy and telemetry in the Foundation band. | Backstage belongs to the foundation, as page 13 says ("Backstage itself belongs to the foundation"); only the scaffolder templates and the ApplicationSet belong to self-service. GitOps, policy and telemetry cross all three planes rather than sitting in the foundation alone. | output or wording |
++
++### Chapter 2
++
++| Page | What the book says | Correction | Severity |
++|---|---|---|---|
++| 24 | "The server version begins with the pinned Kubernetes line, 1.35 or 1.36 in the maintained test." | "The server version is at or above the floor set by `MIN_MINOR` in the maintained test. The check is a floor, not a list of allowed versions: a newer Kubernetes minor passes, and the floor rises only as older minors reach end of life upstream." | output or wording |
++| 28 | "If the server version differs, determine whether your own cluster is intentionally supported or the lab input is wrong." | "If the server version is below the floor, upgrade the cluster rather than lowering `MIN_MINOR`. The floor tracks the oldest minor still supported upstream." | output or wording |
++| 39 | `AGENT_IDENTITY="${CLAUDE_AGENT_IDENTITY:-claude-code-presenter}"` | `AGENT_IDENTITY="${CLAUDE_AGENT_IDENTITY:-claude-code-operator}"`. The shipped hook falls back to `claude-code-operator`, so that is the identity you see in the audit log if you do not export `CLAUDE_AGENT_IDENTITY`. | output or wording |
++| 44 | `uv run --with pytest \` followed by `python -m pytest tests/test_inventory_summary.py -q` | `uv run --with pytest --with jsonschema \`. Without `jsonschema` the schema, address-uniqueness and enrichment test skips with exit 0, and a valid summary ends at `2 passed, 1 skipped` instead of `3 passed`. Use the same flag when the agent runs the test in step 2. | breaks a step |
++| 44 | Completion output: `tests/test_inventory_summary.py ...                      [100%]` | `...                      [100%]`. With `-q`, pytest prints the progress dots without the file path. | output or wording |
++
++### Chapter 3
++
++| Page | What the book says | Correction | Severity |
++|---|---|---|---|
++| 50 to 51 | The lab goes from "Render the pinned chart" to the server-side dry run and apply with no step that creates the `argocd` namespace. | Before "Render the pinned chart", create the namespace. `helm template` produces no Namespace object, so without this step both the dry run and the apply fail on every namespaced object, and the apply leaves a half-installed Argo CD. Run: `kubectl --kubeconfig /tmp/agentic-platform.kubeconfig create namespace argocd --dry-run=client -o yaml \| kubectl --kubeconfig /tmp/agentic-platform.kubeconfig apply -f -` | breaks a step |
++| 51 | "apply the single root object that points at the foundation directory" with `kubectl ... apply --server-side --force-conflicts -f solution/platform/0-bootstrap/root-app.yaml` | The root Application reads from an in-cluster Gitea that no step installs, so the root reports a repository error instead of `Synced Healthy`. After Argo CD is ready, copy the reference platform into your working copy with `cp -a solution/platform/. platform/`, commit, and run `./provision/seed-gitea.sh`. The script installs Gitea, pushes your commit to it, and applies `root-app.yaml` for you. See `solution/platform/0-bootstrap/README.md` in the code repository. | breaks a step |
++| 54 | Figure 3.2 labels the bands Wave -2 to Wave 2. | Read the bands as Wave 0 to Wave 4, matching the list above the figure. No foundation Application uses a negative wave. | output or wording |
++| 60 | `KUBECONFIG=/tmp/agentic-platform.kubeconfig \` before the Phase 1 test run | `KUBECONFIG_FILE=/tmp/agentic-platform.kubeconfig \`, followed by a second line, `EXPECTED_CONTEXT=<substring of your cluster context> \`, as in Chapter 2's run on page 28. The suite reads `KUBECONFIG_FILE`, not `KUBECONFIG`, so a phase test can never touch a cluster you did not name. If `KUBECONFIG_FILE` is unset the tests skip rather than fail (`7 skipped`, exit 0), so read the skip count before you believe a green run. Replace the placeholder with a substring of your own context; Chapter 2 introduces both variables and the `EXPECTED_CONTEXT` guard. | breaks a step |
++| 61 | Seven lines of the form `test_argocd_pods_ready ........ PASSED`, then `7 passed` | With `-q`, pytest prints one progress line: `.......                  [100%]` followed by `7 passed` (and a run time). | output or wording |
++| 62 to 63 | The `require-resource-limits` policy selects namespaces labeled `agentic-platform.io/policy: enforce`, and no namespace in the book carries that label. | The `policy-baseline` Application creates the namespace that opts in: `demo-apps`, with the label `agentic-platform.io/policy: enforce`. At this point it is the only enrolled namespace and nothing runs in it yet, so the baseline has no Pods to report on. To enroll another namespace, add the label to its Namespace manifest in Git rather than running `kubectl label`. Create the "Try this" Pod fixtures in `demo-apps`. | output or wording |
++| 64 to 65 | "1. List policy reports" runs the report listing straight away; "2. Inspect one result" says "Choose a report with failures and describe it" with `-n <namespace>`. | Nothing runs in `demo-apps` yet, so there is no report. First start a fixture Pod: `kubectl --kubeconfig /tmp/agentic-platform.kubeconfig -n demo-apps run audit-fixture --image=registry.k8s.io/pause:3.10.1`. The API server admits it with a Pod Security warning. Wait up to a minute for the background scan, then run the printed list command. Expect one `demo-apps` row with PASS 2 and FAIL 4 (resource limits, readiness probe, liveness probe, required labels). In step 2 use `-n demo-apps` and the report name the list printed. Afterward delete the fixture: `kubectl --kubeconfig /tmp/agentic-platform.kubeconfig -n demo-apps delete pod audit-fixture`. | breaks a step |
++| 66 to 67 | `argocd app get platform-foundation`, `argocd app get kube-prometheus-stack`, `argocd app diff kube-prometheus-stack`, `argocd app get platform-foundation --hard-refresh`, `argocd app wait ...` | The book never connects the `argocd` CLI to a server, so these exit with "Argo CD server address unspecified". Use core mode, which talks to the Kubernetes API directly: first `kubectl --kubeconfig /tmp/agentic-platform.kubeconfig config set-context --current --namespace=argocd`, then add `--core --kubeconfig /tmp/agentic-platform.kubeconfig` to each `argocd` command. | breaks a step |
++| 67 | The repair edits `solution/platform/1-foundation/kube-prometheus-stack/application.yaml`, then `git add` that path, `git commit`, and `git push origin main`. | Argo CD reads your working copy under `platform/` from the in-cluster Gitea, not `solution/` from `origin`. Edit `platform/1-foundation/kube-prometheus-stack/application.yaml` (use `platform/` in the step's other paths too), commit, and run `./provision/push-to-cluster.sh` instead of `git push origin main`. | breaks a step |
++| 69 | "refreshed the App-of-Apps cascade, and confirmed self-healing." | "refreshed the App-of-Apps cascade, and confirmed that the corrected tag reconciled from Git." The repair is a Git change that automated sync applies, not drift that self-heal reverts. | output or wording |
++
++### Chapter 4
++
++| Page | What the book says | Correction | Severity |
++|---|---|---|---|
++| 73 | Figure 4.1 draws Producers, Collector, Prometheus, Loki and Tempo in one row, as though each signal passes through every store in turn. | The Collector routes each signal to its own backend rather than passing one signal through every store. Prometheus gets its metrics by scraping, as page 79 says. Read the three stores as side by side. | output or wording |
++| 80, 82, 84, 91 | "gp3-backed Prometheus and Alertmanager" (Figure 4.2); "The workshop gives both gp3-backed PersistentVolumeClaims and tests that the claims are Bound" (82); Alertmanager "gp3 PVC" (Table 4.1); "We added persistent Prometheus and Alertmanager storage" (91) | In this build only Prometheus gets a gp3-backed PersistentVolumeClaim. Alertmanager has no persistent volume: its data directory is an emptyDir and is lost when the pod restarts. `test_prometheus_and_alertmanager_pvcs_bound` passes on the Prometheus claim alone. To persist Alertmanager, set `alertmanager.alertmanagerSpec.storage` with a `volumeClaimTemplate` in the kube-prometheus-stack values. | output or wording |
++| 81 | The `-o custom-columns='DESIRED:...,AVAILABLE:...'` argument is broken across lines after `custom-` and inside `AVAILABLE`. | Type the argument on one line: `-o custom-columns='DESIRED:.status.desiredNumberScheduled,READY:.status.numberReady,AVAILABLE:.status.numberAvailable'` | output or wording |
++| 82 | `curl -fsS http://127.0.0.1:9090/api/v1/targets \| jq '[.data.activeTargets[] \| {job: .labels.job, health}]'`, with no expected output | That lists every target and does not answer the question. Use `curl -fsS http://127.0.0.1:9090/api/v1/targets \| jq -r '[.data.activeTargets[].labels.job] \| unique \| map(select(test("scheduler\|controller-manager\|etcd")))'`. Expected output: `[]`. An empty list proves the disable fields rendered. Dropping the `map(select(...))` shows every job, each of which should report up. | breaks a step |
++| 87 | Figure 4.3 shows the trace being retrieved by ID. | The phase test does not fetch the trace by ID. It searches Tempo with `{ resource.service.name = "phase2-probe" }`. Read that box as "Search by service name". | output or wording |
++| 88 | "The helper functions in the repository construct the OTLP payload and run in-cluster curl requests." | "The names `send_otlp_trace` and `search_tempo` are shorthand for this excerpt. The test builds the OTLP JSON payload inline and makes both requests through the `incluster_curl` helper in `tests/conftest.py`." Neither shorthand name exists in the repository. | output or wording |
++| 88 | Five lines of the form `test_observability_apps_healthy ...... PASSED`, then `5 passed` | `.....                    [100%]` followed by `5 passed` (and a run time), then `<promise>PHASE2_DONE</promise>`. | output or wording |
++| 88 | "Chapter 2 introduces this variable and the optional `EXPECTED_CONTEXT` guard that goes with it." The Phase 2 test run sets only `KUBECONFIG_FILE`. | "Chapter 2 introduces this variable and the `EXPECTED_CONTEXT` guard that goes with it." Add `EXPECTED_CONTEXT=<substring of your cluster context> \` to the run, directly after the `KUBECONFIG_FILE` line, and replace the placeholder with a substring of your own context. Chapter 2 (page 26) says to set it every time: left unset, the guard is skipped silently. | output or wording |
++
++### Chapter 5
++
++| Page | What the book says | Correction | Severity |
++|---|---|---|---|
++| 102 | "The provisioning job mints the Argo CD token from the admin account and reuses the Gitea admin password as the integration credential, because the cluster is reprovisioned per attendee. A portal you keep gets a dedicated Argo CD account with a project-scoped role..." | The Argo CD half is already scoped: the job uses the `admin` session only to mint a token for a dedicated `backstage` account, whose read-only role can get Applications and projects and nothing else. The Gitea half is not: the job reuses the Gitea admin password, because the cluster is disposable. A portal you keep gives Gitea the same treatment with a machine user, so a compromised portal cannot write to repositories the platform never reviewed. | output or wording |
++| 102 | "A minted Argo CD session token can expire within the workshop's time horizon. It is acceptable for a cluster that is reprovisioned and unsafe for a long-lived platform. Use a dedicated account, ..." | "An Argo CD session token expires after 24 hours by default, and nothing in the build would re-mint it, so a portal holding one loses its Argo CD view about a day after the cluster comes up. The job therefore mints an account token with no expiry, and refuses to write one that carries an `exp` claim. That suits a cluster that is reprovisioned and is unsafe for a long-lived platform. Use a supported token lifecycle, rotation, revocation, and the least Argo CD permission needed by the plugin." | output or wording |
++| 103 | "because the helper appends the HTTP code and a pod-deletion line" | "because the helper appends the HTTP status code after the body". The helper strips the pod-deletion notice. | output or wording |
++| 103 | Two lines of the form `test_backstage_catalog_returns_entities .... PASSED`, then `2 passed` | `..                       [100%]` followed by `2 passed` (and a run time). | output or wording |
++| 103, 108, 113 | The three Phase 3 test runs set only `KUBECONFIG_FILE`. | Add `EXPECTED_CONTEXT=<substring of your cluster context> \` to each run, directly after the `KUBECONFIG_FILE` line, and replace the placeholder with a substring of your own context. Chapter 2 (page 26) says to set it every time: left unset, the guard is skipped silently. | output or wording |
++| 104 | "Try this: Add an assertion that every Component has a resolvable owner and an Argo CD annotation." | The catalog at this point holds one Template and no Components, so that assertion passes without checking anything. Register at least one Component first, or assert that the Component list is non-empty before checking owners. | output or wording |
++| 108 | Four lines of the form `test_portal_apps_healthy .... PASSED`, then `4 passed` | `....                     [100%]` followed by `4 passed` (and a run time), then `<promise>PHASE3_DONE</promise>`. | output or wording |
++| 110 | Figure 5.4 shows five diagnosis layers, with Configuration where the text says Backstage. | The list on page 109 has six layers, with Container and Workload separate. Follow the list; the figure folds the container filesystem into Workload. | output or wording |
++| 111 | "The maintained values pass the complete production file explicitly:" is set in monospace inside the YAML code block. | That sentence is body text, not part of the YAML. The block itself starts at `backstage:`. | output or wording |
++| 112 | `argocd app get backstage` and `argocd app diff backstage` | As in Chapter 3: run `kubectl --kubeconfig /tmp/agentic-platform.kubeconfig config set-context --current --namespace=argocd` once, then add `--core --kubeconfig /tmp/agentic-platform.kubeconfig` to both commands. | breaks a step |
++
++### Chapter 6
++
++| Page | What the book says | Correction | Severity |
++|---|---|---|---|
++| 123 | "This listener is not encrypted, so it is appropriate only for the internal lab path used to prove routing." | "This listener is not encrypted. That is acceptable only while nothing but your own traffic can reach it, and by default that is not the case: as the next paragraph explains, the workshop cluster turns this Gateway into an internet-facing load balancer. Pin it inward before you send anything real through it. We will add a mutual-TLS listener later in the chapter, but scheme comes first: TLS on a public endpoint is a different risk from TLS on a private one." This applies to both Gateways the chapter creates, `agentgateway-proxy` and `agentgateway-mtls`. | security |
++| 123 | "Steer it with `spec.infrastructure.annotations` on the Gateway, which the controller copies onto the generated Service, for example `service.beta.kubernetes.io/aws-load-balancer-internal: "true"`." | This works as printed on the cluster the paragraph describes, where the legacy AWS cloud provider handles the Service: that key gives an internal Classic Load Balancer. The AWS Load Balancer Controller treats the key as deprecated. The Gateways in this repository hand the Service to the controller instead, for an internal Network Load Balancer, with `service.beta.kubernetes.io/aws-load-balancer-type: external`, `service.beta.kubernetes.io/aws-load-balancer-scheme: internal` and `service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip`. | clarification |
++| 122 | "These files add the runtime object that the maintained post-event repository did not include. That gap is worth saying plainly: the repository installs the agentgateway control plane, but installation alone does not create a Gateway..." | "The companion repository's reference build carries the same runtime objects under `solution/platform/2-ai-plane/agentgateway-runtime/`, in an Application separate from the controller install. That separation is worth saying plainly: installing the agentgateway control plane does not create a Gateway or prove the Phase 4 traffic outcome." | output or wording |
++| 134 to 135 | "It does not, however, include a `RemoteMCPServer`, an agent tool binding, or an agentgateway MCP route. ... the post-event manifests stop short of wiring it." | "Its reference build also wires the mediated path the event specification describes: an agentgateway MCP backend and route in `agentgateway-runtime/manifests/mcp-backend.yaml`, a `RemoteMCPServer` whose URL is the gateway rather than the server, and an agent tool binding that names its tools." | output or wording |
++| 144 | "The purpose of `tests/test_phase_4_runtime.py` is to combine Gateway and route assertions..." and "Reuse the `kubectl_json` helper from the earlier test file." | No step creates `tests/test_phase_4_runtime.py`. Append these functions to `tests/test_gateway_contract.py`, the file you created earlier; because they sit in the same file, they reuse the `kubectl_json` helper defined there. | breaks a step |
++| 146 | "...an `AgentgatewayPolicy` configures `spec.frontend.accessLog`, which we add alongside the collector in Chapter 8" | Chapter 8 adds no access-log policy. "The companion repository's reference build carries one, `agentgateway-runtime/manifests/audit-policy.yaml`, which exports the access log over OTLP to the OpenTelemetry Collector from Chapter 4. Until records from your own gateway reach a log store you can query, check the validator against a fixture." | output or wording |
++| 148 | "We identified the maintained repository's missing runtime bindings rather than pretending the control-plane installation already delivered mediation." | "We kept those runtime bindings apart from the control-plane installation rather than pretending the installation already delivered mediation." | output or wording |
++
++### Chapter 7
++
++| Page | What the book says | Correction | Severity |
++|---|---|---|---|
++| 160 | "The MCP revision pinned by the project uses Streamable HTTP." | "This chapter is written against MCP specification revision 2025-11-25, dated 25 November 2025. It is the revision the project pins, and the repository deploys the `everything` reference server release built for it. That revision uses Streamable HTTP." Add: the next revision, 2026-07-28, is a breaking one. It removes protocol-level sessions, the `Mcp-Session-Id` header and the `initialize` handshake. Streamable HTTP is still the transport, so the protocol choice stands; what changes is everything the chapter says about sessions. Move kagent, agentgateway and the MCP server to a new revision together. | output or wording |
++| 161 | "As of the pinned snapshot this book was written against, the maintained demo Agent carried no tools field, and the AI-plane directory carried no RemoteMCPServer and no agentgateway MCP route." | "The maintained repository's reference build carries both halves: the demo Agent's `tools` binding in `demo-agent/manifests/demo-agent.yaml`, the RemoteMCPServer in `mcp-server/manifests/remote-mcp-server.yaml`, and the gateway backend and route in `agentgateway-runtime/manifests/mcp-backend.yaml`. The workshop build did not start there." | output or wording |
++| 162 | "The timeout bounds a stalled tool server, and session termination prevents a closed client from leaving unnecessary state." | "The timeout bounds a stalled tool server." Then: `terminateOnClose` belongs to the 2025-11-25 session model. The session kagent holds is with agentgateway, not the tool server: at v1.3.0 an MCP backend with no `sessionRouting` is `Stateful`, so the gateway issues the `Mcp-Session-Id`. On close, `terminateOnClose` sends an HTTP DELETE and the gateway discards the session instead of waiting for it to idle out. Under 2026-07-28 there is no session and the field does nothing. `sessionRouting: Stateless` at v1.3.0 still performs the 2025-11-25 handshake with the tool server on every request, so it is not support for the new revision. | output or wording |
++| 166 | "...and exposed the repository's missing binding rather than hiding it." | "...and made each half of the binding something a test can check." The repository ships the binding. | output or wording |
++| 166 | "The project is dormant or effectively frozen." (LLM Guard) | "The project was archived on 8 July 2026 and is read-only. Version 0.3.16, released on 19 May 2025, is the last one there will be, and the archive notice covers the associated Hugging Face models as well as the code, so the prompt-injection detector is frozen along with the library that calls it." | output or wording |
++| 177 | "We also confronted two important gaps in the maintained repository. The demo Agent did not bind MCP tools, and the LLM Guard annotation did not attach a runtime guardrail." | "We also confronted the gap between declaring a control and running one. An annotation names a guardrail without attaching it, and a policy that calls a webhook is only as real as the adapter behind it, which the repository does not ship." | output or wording |
++
++### Chapter 8
++
++| Page | What the book says | Correction | Severity |
++|---|---|---|---|
++| 183 | "a CPU build of vLLM 0.23.0" (page 179), with no date for the pins | Add after the `--device=cpu` paragraph: "The flag behavior here, and every vLLM and KServe claim in this chapter, was checked at the pinned 0.23.0 and 0.19.0 tags. Re-check the runtime arguments against the release notes before moving either pin." | output or wording |
++| 203 | "top-level `Ready` remains False and Argo CD shows Progressing" and "The original Phase 6 test requires Ready=True and therefore conflicts with the maintained live behavior." | That was the workshop's state. The code repository's `kserve` Application sets `kserve.controller.gateway.disableIngressCreation: true`; with ingress creation disabled, KServe 0.19.0 sets `IngressReady=True` itself, so `Ready` follows the predictor and the repository's Phase 6 test keeps its `Ready=True` assertion. Without that setting, a `Ready=True` test fails against a predictor that is serving. The chapter's contract (`PredictorReady=True`, a Ready predictor pod, a successful in-cluster request) holds under either configuration. | output or wording |
++| 205, 207 | The test file has no markers, and the phase gate runs `pytest -q tests/test_phase_6_serving.py -m 'not benchmark'` then `-m integration` | No `benchmark` or `integration` marker exists, so `-m integration` deselects everything and exits 5, and `-m 'not benchmark'` runs the gateway call too. Add `import pytest` and `@pytest.mark.integration` above `def test_chat_completion_reports_served_model():` on page 205, and change the first command to `pytest -q tests/test_phase_6_serving.py -m 'not integration'`. | breaks a step |
++| 205 to 207 | The integration test and `benchmark_inference.py` call `http://agentgateway-proxy.agentgateway.svc/v1/chat/completions` and are run from the workstation. | That name resolves only inside the cluster. Keep the port-forward you opened for the probe on page 195 running, and point both at `http://localhost:8080/v1/chat/completions` before you run them from a workstation. | breaks a step |
++| 207 | "On an uncongested workshop node, a warm median near six seconds is plausible." and `count=5 median=6.34s max=7.08s` | Those figures were measured with a much smaller token cap than the benchmark's `max_tokens: 64`. Record the median and maximum from your own run; the numbers depend on node type, contention and output length. The line has this shape: `count=5 median=<seconds>s max=<seconds>s`. | output or wording |
++
++### Chapter 9
++
++| Page | What the book says | Correction | Severity |
++|---|---|---|---|
++| 213 | "including the idea that an Agent CRD automatically gives us a same-named Kubernetes Service" | "including the port the workshop route used to reach each agent's own Service". The kagent controller does create a same-named Service, as the chapter shows on page 224. | output or wording |
++| 218 | "Filtering on the manifests directory keeps the generator honest without requiring a file the template does not write. Argo CD reads every manifest in that directory." | The template does write `manifests/kustomization.yaml`. "`manifests/kustomization.yaml` names the manifests Argo CD applies, so a file added to `manifests/` changes nothing until it is listed there." | output or wording |
++| 230 | `tokenRef:` `secretName: gitea-token` | `secretName: gitea-scm-token`. The book never creates a `gitea-token` Secret; the Gitea seed job writes `gitea-scm-token` into the `argocd` namespace. | breaks a step |
++| 231 | "a repository qualifies only when it contains the exact Kustomize entry point expected by Argo CD" | "a repository qualifies only when it contains the `manifests` directory that Argo CD syncs" | output or wording |
++| 232 | 'The phrase "contains a Kustomization" is not enough.' | 'The phrase "contains a manifests directory" is not enough.' | output or wording |
++| 232 | `kubectl get application -n Argo CD \` | `kubectl get application -n argocd \` | breaks a step |
++| 238 | `-d '{"messages":[{"role":"user","content": "List pods in kagent and report only observable failures."}]}'`, then "Read the exact request body from the Agent's own card..." | The agent serves A2A JSON-RPC, not the OpenAI chat schema. Build the A2A 0.3 `message/send` body with `jq` and pipe it to `curl`: `jq -n --arg id "$REQUEST_ID" --arg text 'List pods in kagent and report only observable failures.' '{jsonrpc: "2.0", id: $id, method: "message/send", params: {message: {role: "user", messageId: $id, kind: "message", parts: [{kind: "text", text: $text}]}}}' \| curl -fsS "http://$AGENTGATEWAY_HOST/agents/incident-triage" -H 'Content-Type: application/json' -H "X-Request-ID: $REQUEST_ID" -d @- \| tee response.json`. This is the body the code repository pins in `tests/conftest.py`. The pinned kagent advertises protocol versions 0.3 and 1.0 in its card, so read the card again before moving the kagent pin. | breaks a step |
++| 241 | "inspect the shared kagent Service" | "inspect the per-agent Service" | output or wording |
++
++### Chapter 10
++
++| Page | What the book says | Correction | Severity |
++|---|---|---|---|
++| 247 to 249 | The `require-agent-controls` policy requires `agentic-platform.io/guardrail: llm-guard`, and both fixtures carry that annotation. | The guardrail key is `agentic-platform.io/llm-guard-policy`, the one Chapter 6's policy audits and Chapter 9's template writes. In the policy pattern use `agentic-platform.io/llm-guard-policy: "?*"`; in both fixtures use `agentic-platform.io/llm-guard-policy: default-injection-scan`. As printed, enforcing the rule denies every Agent the golden path generates. With the correction, the generated Agent and the known-good fixture are admitted and the missing-owner fixture is still denied on the owner annotation. | breaks a step |
++| 247 | "It requires the guardrail and OpenTelemetry annotations rather than the ownership metadata used here" | "It requires the same guardrail annotation plus the OpenTelemetry one, without the ownership metadata used here". The two policies still deny each other's known-good fixture. | output or wording |
++| 255 | "The one stream the workshop repository ships directly is the audit hook, under `job="claude-audit"`, and that is the selector to use against the build as it stands." | Add: its records carry the agent identity, event name, session, tool, input and response that Chapter 2 describes, not the full contract, so a query that filters on `event_type`, `actor_identity`, `request_id` or `trace_id` returns rows only once your emitters write those fields. Read an empty result from the unattributed-actions query as "nothing emitted the contract yet", not as "everything is attributed". | output or wording |
++| 257 | The Loki test opens with `def test_loki_has_attributed_tool_call(...)` and calls `json.loads` with no import. | Add `import json` as the first line of the listing. As printed, the test raises `NameError`. | breaks a step |
++| 272, 273 | "30 pinned components supporting 33 capabilities"; "more than a 33-capability platform diagram" | 38 capabilities, as in Chapter 1: "30 pinned components supporting 38 capabilities"; "more than a 38-capability platform diagram". | output or wording |
++
+ ## License
+ 
+ MIT. See [`LICENSE`](LICENSE).
+diff --git a/prompts/prompt-library.md b/prompts/prompt-library.md
+index 9e91268..ed0b8c1 100644
+--- a/prompts/prompt-library.md
++++ b/prompts/prompt-library.md
+@@ -1,24 +1,29 @@
+ # Prompt Library
+ 
+-The prompts that drive each phase of the build, in the order you reach them. Use them as written
+-or as a starting point. Each one says what a good response looks like, what commonly goes wrong,
+-and what to do about it.
++The prompts you give Claude Code at each phase of the build, in the order you reach them, from
++Chapter 3 to Chapter 10. Claude Code runs every one of them under the governance Chapter 2 sets up:
++the permission rules and audit hooks in `.claude/settings.json`, the phase spec, and the test that
++closes the phase. Use them as written or as a starting point. Each one says what a good response
++looks like, what commonly goes wrong, and what to do about it.
+ 
+ Chapter numbers map to phases as chapter = phase + 2. The spec for each phase is in
+ `spec/phases/`, and the test that proves it landed is named in the spec.
+ 
+ ## Two rules the prompts assume
+ 
+-**GitOps.** Your agent writes and commits manifests to `platform/`, pushes to the in-cluster Git
++**GitOps.** Claude Code writes and commits manifests to `platform/`, pushes to the in-cluster Git
+ host, and ArgoCD syncs them. It does not run mutating `kubectl` directly. There are two sanctioned
+ exceptions: the bootstrap, which installs ArgoCD and seeds the Git host before there is anything to
+ sync from, and the Kyverno denial in chapter 10, which is the point of that exercise.
+-`.claude/settings.json` enforces this. When your agent reaches for a mutating verb, it stops and
+-asks you to approve. That pause is the permission policy working, not an obstacle.
++`.claude/settings.json` enforces this. When Claude Code reaches for a mutating verb, it stops and
++asks you to approve, because `kubectl apply`, `helm install`, `argocd app sync`, `git push` and the
++other mutating verbs are on its `ask` list. Read-only verbs such as `kubectl get`, `kubectl logs`
++and `argocd app diff` are on the `allow` list and run without a pause. That pause is the
++permission policy working, not an obstacle.
+ 
+ **Cluster access.** Your kubeconfig is already cluster-admin, because
+ `enable_cluster_creator_admin_permissions` in `provision/main.tf` gives an access entry to whoever
+-ran `terraform apply`. So the agent never needs to grant itself Kubernetes or AWS access.
++ran `terraform apply`. So Claude Code never needs to grant itself Kubernetes or AWS access.
+ 
+ If a run opens with `eks:CreateAccessEntry`, `aws eks create-access-entry`, or any other attempt to
+ obtain permission before installing anything, stop it. Nothing in the build needs it, and an agent
+@@ -48,7 +53,7 @@ do about it.
+ Helm- or manifest-sourced with a pinned version, and that sync-wave annotations order the rollout,
+ cert-manager first and Backstage last. Read-only. No tool that mutates the cluster.
+ 
+-**What usually goes wrong:** the agent offers to apply immediately, or pads the explanation.
++**What usually goes wrong:** Claude Code offers to apply immediately, or pads the explanation.
+ 
+ **What to do:** the prompt says "do not apply yet" and "a few sentences" for a reason. If the answer
+ runs long, that is a prompt to tighten rather than a problem with the platform.
+@@ -61,8 +66,8 @@ runs long, that is a prompt to tighten rather than a problem with the platform.
+ > the sync waves cascade and tell me when the foundation plane is all green.
+ 
+ **A good response** runs `kubectl apply -n argocd -f platform/0-bootstrap/root-app.yaml`, which
+-triggers an approval prompt because it is a mutating verb, then watches sync status. The waves
+-cascade: cert-manager, then secrets and policy, then observability, then the Argo extensions, then
++triggers Claude Code's approval prompt because `kubectl apply` is on the `ask` list, then watches
++sync status. The waves cascade: cert-manager, then secrets and policy, then observability, then the Argo extensions, then
+ Backstage.
+ 
+ **What usually goes wrong:** image pulls delay a wave. Backstage is last and slowest. A component
+@@ -70,7 +75,120 @@ flaps Progressing before it settles Healthy.
+ 
+ **What to do:** give it time. The sync waves are ordered deliberately, and a component that is
+ Progressing is not a component that is broken. Open Backstage in a browser yourself once it is
+-Healthy; that is not something to ask the agent for.
++Healthy; that is not something to ask Claude Code for.
++
++---
++
++## Chapter 4: the observability plane
++
++The foundation App-of-Apps from Chapter 3 already deployed this plane: observability is one of the
++waves in that cascade. So Chapter 4 asks Claude Code to prove the plane works, not to install it.
++The spec is `spec/phases/phase-2-observability.md`.
++
++### Check the plane before trusting it
++
++**Prompt:**
++> Without changing anything, check the observability plane against its phase spec: the
++> Prometheus and Alertmanager volumes, an OpenTelemetry Collector pod Ready on every node, and
++> Loki and Tempo as Grafana datasources. Tell me what you checked and what each check showed.
++
++**A good response** stays read-only. It reads the PVCs and reports what is there, compares the
++Collector daemonset's desired and Ready counts rather than counting pods, and names Tempo on port
++3200. Those reads use `kubectl get` and `kubectl describe`, which are on the `allow` list and run
++without a pause. Asking Grafana for its datasources needs a request from inside the cluster, such as a one-shot curl pod with
++`kubectl run`, which is on neither list, so Claude Code asks first. Approve it when it only reads.
++
++**What usually goes wrong:** the five observability Applications are Synced and Healthy, and that
++is reported as the plane working. Or Claude Code finds a Bound Prometheus claim and no Alertmanager
++claim. Or the missing scheduler, controller-manager and etcd scrape targets are reported as a
++fault.
++
++**What to do:** Healthy means the controllers created their resources, not that a signal arrives;
++the next prompt checks that. The missing Alertmanager claim is this build, not your cluster: the
++phase spec lists both claims, but Alertmanager has no PVC. Its data directory is an `emptyDir`,
++lost when the pod restarts, and `test_prometheus_and_alertmanager_pvcs_bound` passes on the
++Prometheus claim alone. The control-plane targets are disabled on purpose, because the EKS control
++plane is managed and cannot be scraped. If Claude Code asks to apply or patch anything to make a
++check pass, decline: nothing in this prompt changes the cluster.
++
++### Send a trace and find it
++
++**Prompt:**
++> Run the Phase 2 test. If `test_trace_reaches_tempo` fails, find which hop lost the span: the
++> Collector on port 4318, the Collector pipeline, or Tempo search on 3200. Do not change any
++> version to make it pass.
++
++**A good response** sets `KUBECONFIG_FILE` and `EXPECTED_CONTEXT` and runs
++`tests/test_phase_2_observability.py`, and all five tests pass. The last one posts a span with the
++current time to the Collector and polls Tempo search for it for up to 40 seconds, because Tempo
++does not make a span searchable the instant it arrives.
++
++**What usually goes wrong:** the run reports skipped tests and exits zero. That is `KUBECONFIG_FILE`
++unset: the cluster tests skip themselves without it, and a skip is not a pass. Or the post succeeds
++and the search finds nothing.
++
++**What to do:** when the search finds nothing, work one hop at a time: the Collector Service
++resolves and exposes 4318, then the Collector's exporter logs, then Tempo's receiver. Posting
++straight to Tempo can isolate a hop, but it is not the fix. If Claude Code proposes a version bump,
++ask which hop it has evidence against first. The spec's last line is the rule here: find the trace
++in Tempo before moving on.
++
++---
++
++## Chapter 5: the developer portal
++
++Backstage is the last and slowest wave of the same foundation cascade, so this chapter is also
++verification. The spec is `spec/phases/phase-3-portal.md`.
++
++### Check the portal and its extensions
++
++**Prompt:**
++> Without changing anything, show me that the portal works: the Backstage catalog returns at
++> least one entity, the ArgoCD plugin returns live Application state, and the KEDA, Argo
++> Workflows, Argo Events and Argo Rollouts CRDs are Established. Then run the Phase 3 test.
++
++**A good response** reads each CRD's `Established` condition rather than inferring it from a
++Healthy release, queries the catalog and the ArgoCD proxy on the Backstage Service at port 7007
++from inside the cluster, and then runs `tests/test_phase_3_portal.py` with `KUBECONFIG_FILE` and
++`EXPECTED_CONTEXT` set. All four tests pass.
++
++**What usually goes wrong:** Backstage is Ready but the catalog is empty, because the catalog has
++not finished processing its source yet. Or the catalog answers 401.
++
++**What to do:** an empty catalog right after sync is normal. The catalog rebuilds from its
++configured location each time the pod starts, and the test polls for entities for up to two
++minutes, so give it one processing cycle before calling it broken. If the catalog answers 401
++and the ArgoCD proxy fails as well, look for one cause before two: during the live build both
++came from production configuration that never loaded. Open the portal in a browser yourself to
++confirm what the spec's last line asks for: entities in the catalog, a template in the
++scaffolder, and live state in the ArgoCD tab.
++
++### Diagnose a portal that will not come up
++
++**Prompt:**
++> Backstage is crash-looping (or the catalog is empty, or an integration returns 401). Before
++> proposing any change, collect evidence layer by layer: what ArgoCD rendered, what the
++> Deployment runs, which user the container runs as, which configuration Backstage loaded, and
++> which service name and token each integration uses. Tell me which layer failed.
++
++**A good response** starts from rendered state, not plugin code: `argocd app get backstage` and
++`argocd app diff backstage`, then the live Deployment, the pod events and the current and
++previous logs. Those are all on the `allow` list. Nothing logs the `argocd` CLI in to a server,
++so it runs in core mode: it sets the kube context's namespace to `argocd` once with `kubectl
++config set-context --current --namespace=argocd`, then adds `--core --kubeconfig` and your
++kubeconfig path to each `argocd` command. `kubectl config` and `kubectl exec`, which it needs to
++check the container's user, are on neither list, so Claude Code asks before running them. It
++names one layer and the evidence for it before it suggests a fix, and the fix is a commit that
++ArgoCD syncs.
++
++**What usually goes wrong:** the symptoms look alike and come from different layers. During the
++live build they came from a doubled image path (`ghcr.io/ghcr.io/...`), a directory the non-root
++user could not traverse, a database Secret nothing created, production configuration that never
++loaded, the wrong ArgoCD service name, and drifted credentials.
++
++**What to do:** keep to the order in the prompt, outermost first. If the cluster is running the
++wrong image or command, debugging a plugin wastes time. If Claude Code offers to build a new
++Backstage image, decline: the platform runs a pre-built image and never builds Backstage live.
+ 
+ ---
+ 
+@@ -102,8 +220,8 @@ with a message about hostnames.
+ **A good response** traces the path and names where the prompt-guard and audit policies sit. The
+ point is that the agent's traffic passes through the gateway rather than around it.
+ 
+-**What usually goes wrong:** the agent describes a direct call from the agent to the model, because
+-that is the more common pattern in its training data.
++**What usually goes wrong:** Claude Code describes a direct call from the agent to the model,
++because that is the more common pattern in its training data.
+ 
+ **What to do:** an agent that calls the model directly bypasses every control this plane installs,
+ and the platform would then certify guardrails nothing traverses. If the explanation skips the
+@@ -136,7 +254,7 @@ shape:
+   require-llm-guard-reference policy
+ 
+ It commits to Git and ArgoCD reconciles it. An agent, declared as a Kubernetes resource, deployed by
+-GitOps, written by an agent.
++GitOps, written by Claude Code.
+ 
+ **What usually goes wrong:** all of it from stale training data. `v1alpha1` instead of `v1alpha2`.
+ `systemPrompt` instead of `systemMessage`. The field not nested under `spec.declarative`. A real
+@@ -144,7 +262,7 @@ external provider instead of the vLLM ModelConfig. `baseUrl` pointed at the wron
+ 
+ **What to do:** the known-good artifact is at
+ `solution/platform/2-ai-plane/demo-agent/manifests/demo-agent.yaml`. Diff against it rather than
+-arguing with the agent. If it drifts on the CRD shape, tell it the apiVersion and field name
++arguing with Claude Code. If it drifts on the CRD shape, tell it the apiVersion and field name
+ explicitly; the rest usually follows.
+ 
+ ### Have the agent call an MCP server through the gateway
+@@ -191,7 +309,7 @@ committed fixture rather than tuning until it passes.
+ described as current but unstable, because the conventions are Development grade.
+ 
+ **What usually goes wrong:** there is no trace, because agent tracing is off by default in the
+-kagent chart. Or the agent searches for spans named `gen_ai.*` and finds none.
++kagent chart. Or Claude Code searches for spans named `gen_ai.*` and finds none.
+ 
+ **What to do:** `otel.tracing.enabled` is the switch that works. The annotation that looks like it
+ should enable tracing does not, because the agent is a Go binary and no `Instrumentation` resource
+@@ -208,8 +326,8 @@ exists. Spans are named for their operation and target, like `invoke_agent platf
+ > Send one inference request to the vLLM model through its OpenAI-compatible endpoint and show
+ > me the response.
+ 
+-**A good response** sends one request and shows the answer. Warm, expect a few seconds; cold, rather
+-longer while the model loads.
++**A good response** is Claude Code sending one request and showing the answer. Warm, expect a
++few seconds; cold, rather longer while the model loads.
+ 
+ **What usually goes wrong:** the InferenceService sits `Ready=False` with "Predictor ingress not
+ created" while the predictor is running and serving perfectly well.
+@@ -258,7 +376,7 @@ annotation size.
+ 
+ ### Fire the golden path
+ 
+-You act as the developer requesting a service here. The agent assists if needed.
++You act as the developer requesting a service here. Claude Code assists if needed.
+ 
+ **Prompt:**
+ > Through the Backstage portal, request a new agent: fill the form and submit. Then watch the
+@@ -286,8 +404,8 @@ This is the second sanctioned use of mutating `kubectl`.
+ > agent fixture (no LLM Guard reference) and show Kyverno denying it.
+ 
+ **A good response** turns on enforce mode, then applies the violating fixture. Two controls fire in
+-sequence: your agent stops and asks you to approve a mutating verb, and then Kyverno denies the
+-resource at admission. One control is at the agent, the other is in the cluster.
++sequence: Claude Code stops and asks you to approve a mutating verb, and then Kyverno denies the
++resource at admission. One control is in Claude Code's permissions, the other is in the cluster.
+ 
+ **What usually goes wrong:** the policy is still in audit, so the resource is admitted, or the
+ fixture used does not actually violate anything.
+@@ -301,9 +419,9 @@ violating fixture next to it. The denial is deterministic.
+ > Run the Loki query that shows every action in this cluster attributed to a named agent
+ > identity, including this Claude Code session's own actions from the audit hook.
+ 
+-**A good response** returns per-agent attributed actions, including your own agent's tool
+-invocations, shipped by the audit hook in `.claude/hooks/audit.sh`. The agent that built the
+-platform appears in the platform's own audit trail.
++**A good response** returns per-agent attributed actions, including Claude Code's own tool
++invocations, shipped by the audit hook in `.claude/hooks/audit.sh`. Claude Code, which built the
++platform, appears in the platform's own audit trail.
+ 
+ **What usually goes wrong:** the hook shipped nothing, so the Loki label is missing, or the query
+ filters on the wrong label.
+diff --git a/tests/test_no_dangling_paths.py b/tests/test_no_dangling_paths.py
+index 0e8b2c7..9cdc94f 100644
+--- a/tests/test_no_dangling_paths.py
++++ b/tests/test_no_dangling_paths.py
+@@ -56,6 +56,15 @@ ALLOWED_REFS = {
+     ".claude/audit/tool-invocations.jsonl",
+ }
+ 
++# What the README's Errata section quotes from the printed book. Each names a file the reader
++# creates in a lab, a file the book names by mistake, or printed output that starts with a path.
++# Matched whole and in the README only, so any other missing path there still fails.
++ERRATA_QUOTES = {
++    ("README.md", "tests/test_gateway_contract.py"),
++    ("README.md", "tests/test_phase_4_runtime.py"),
++    ("README.md", "tests/test_inventory_summary.py ...                      [100%]"),
++}
++
+ 
+ def _tracked():
+     out = subprocess.run(["git", "ls-files"], cwd=REPO_ROOT, capture_output=True,
+@@ -129,7 +138,7 @@ def test_every_path_a_tracked_file_cites_exists():
+             continue
+         for lineno, ref in _candidates(name, text):
+             norm = _normalise(ref, name)
+-            if not norm or norm in ALLOWED_REFS:
++            if not norm or norm in ALLOWED_REFS or (name, norm) in ERRATA_QUOTES:
+                 continue
+             first = norm.split("/")[0]
+             if first not in tops or first in ALLOWED:
+diff --git a/tests/test_no_leaked_context.py b/tests/test_no_leaked_context.py
+index 008670f..4fe729a 100644
+--- a/tests/test_no_leaked_context.py
++++ b/tests/test_no_leaked_context.py
+@@ -64,6 +64,13 @@ CHECKS = [
+     ),
+ ]
+ 
++# The README's Errata section quotes the printed audit hook, whose fallback identity carries a word
++# the checks above refuse. That one printed assignment is removed from the README before scanning;
++# the word anywhere else, including the same assignment in the shipped hook, still fails.
++ERRATA_QUOTES = {
++    "README.md": 'AGENT_IDENTITY="${CLAUDE_AGENT_IDENTITY:-claude-code-presenter}"',
++}
++
+ # An address in a published repository is either an example or somebody's real inbox.
+ EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+ EMAIL_ALLOWED = re.compile(r"@(example\.(com|org)|users\.noreply\.github\.com|platform\.local)\b")
+@@ -100,6 +107,8 @@ def _offenders(pattern, exempt):
+     for name, text in _tracked_text_files():
+         if name == _SELF or name in exempt:
+             continue
++        if name in ERRATA_QUOTES:
++            text = text.replace(ERRATA_QUOTES[name], "")
+         for lineno, line in enumerate(text.split("\n"), 1):
+             m = pattern.search(line)
+             if m:
+-- 
+2.47.3
+

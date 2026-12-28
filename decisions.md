@@ -233,3 +233,17 @@ Answer: no, not yet. Run 55538 failed hecaton's `fix-scope` gate because it appe
 Decided by: the coordinator under Michael's standing rules, not by Michael.
 
 What it changes: run 59988 has no `fix-scope` limit, so it carries the issue #40, question 3883 and question 3921 entries to staging together. The comment is escalated with its report, to be posted once the merge puts the heading on staging.
+
+## The B1 change and the book's errata go to the publisher as one patch (issue #68)
+
+Date: 2026-12-28
+
+Question: the approved Errata section fails two of the publisher's own tests. It quotes two test files and a line of output that match no path in the repository, and the printed audit hook's fallback identity, which contains a word the vocabulary check refuses. Does the errata wording change, or do the tests?
+
+Answer: the tests. Michael approved the wording under question 414, and an erratum has to quote what the book prints. Each test exempts the exact quoted string in `README.md` only. With a missing path and the refused word added to the README, and the printed identity put into the shipped hook, both tests still failed.
+
+The section carries all 67 rows. The publisher's `main` was still at `1131e55` on 2026-12-28, so it has fixed none of them. `publisher-patches/README.md` names the rows to drop as other patches land.
+
+Decided by: hecaton's run on #68.
+
+What it changes: `publisher-patches/prompt-library-and-errata.patch` carries the prompt library, the README paragraph, the Errata section and the two test exemptions in one commit. The live checks of the Chapter 4 and 5 entries wait for the cluster packt-b41697#55 builds, because the `agentic-devops` cluster was destroyed on 2026-11-27. Michael reads the final text after those checks and before the push.
