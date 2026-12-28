@@ -7,6 +7,7 @@
 # destroy that never ran shows up as a cluster that is still listed.
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -15,6 +16,7 @@ import pytest
 from conftest import REPO_ROOT
 
 SCRIPT = os.path.join(REPO_ROOT, "scripts", "provision", "live-check", "gateway-trace-link.sh")
+CLUSTER_ROOT = os.path.join(REPO_ROOT, "scripts", "provision", "dev-cluster", "main.tf")
 CLUSTER = "adwc-trace-link"
 
 RECORDER = f"""#!{sys.executable}
@@ -40,6 +42,8 @@ def save(state):
 fail = os.environ.get("RECORDER_FAIL", "")
 state = cloud()
 if tool == "terraform":
+    if "init" in args and fail == "init":
+        sys.exit(1)
     path = next((a.split("=", 1)[1] for a in args if a.startswith("-state=")), None)
     if "apply" in args:
         open(path, "w").write("{{}}")
@@ -142,6 +146,27 @@ def test_a_passing_check_builds_probes_and_leaves_nothing(check):
              for word in ("apply", "--evidence-dir", "destroy")
              if word in line.split() and line.split()[0] in ("terraform", "uv")]
     assert order == ["terraform apply", "uv --evidence-dir", "terraform destroy"]
+    _assert_nothing_left(check)
+
+
+def test_the_cluster_root_names_one_version_of_every_registry_module():
+    # .terraform.lock.hcl covers providers and not modules. With "~> 21.0" a fresh clone took a newer
+    # EKS module than the lock was made for, that module refused the locked AWS provider, and
+    # terraform init stopped the check on 2026-12-28. An exact version keeps module and lock together.
+    with open(CLUSTER_ROOT, encoding="utf-8") as f:
+        blocks = re.findall(r'^module "(\w+)" \{\n(.*?)^\}', f.read(), re.M | re.S)
+    versions = {name: re.search(r'^  version\s*=\s*"([^"]*)"', body, re.M) for name, body in blocks}
+    assert "eks" in versions
+    loose = {name: found and found[1] for name, found in versions.items()
+             if not (found and re.fullmatch(r"\d+\.\d+\.\d+", found[1]))}
+    assert not loose, f"not pinned to one version: {loose}"
+
+
+def test_a_failed_init_builds_nothing_and_leaves_nothing(check):
+    result = check("run", fail="init")
+    assert result.returncode != 0
+    assert "terraform init failed" in result.stderr
+    assert not check.calls("terraform", "apply")
     _assert_nothing_left(check)
 
 

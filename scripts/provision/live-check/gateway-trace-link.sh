@@ -2,8 +2,8 @@
 # ABOUTME: Builds a throwaway EKS cluster, installs the platform on it, checks that a gateway access-log
 # ABOUTME: line opens its Tempo trace and back (scripts/trace_link_probe.py), and removes the cluster.
 #
-# One command, because the cluster must not outlive the check: whatever happens after the first
-# Terraform call, the exit handler tears the cluster down and then asks AWS whether anything is left.
+# One command, because the cluster must not outlive the check: whatever happens from the first
+# Terraform call on, the exit handler tears the cluster down and then asks AWS whether anything is left.
 # The Terraform state is deleted only once nothing is. If the process itself is killed, `down`
 # finishes the job from that state. The cluster's KMS key is the one thing that lingers: AWS deletes
 # it 30 days after the destroy, at no cost.
@@ -94,10 +94,10 @@ preflight() {
 
 build_cluster() {
     log "1/5 EKS cluster ${NAME} in ${PROFILE} ${REGION} (about 15 minutes)"
-    terraform -chdir="${CLUSTER_DIR}" init -input=false -no-color >"${WORK}/init.log" 2>&1 \
-        || { tail -20 "${WORK}/init.log" >&2; die "terraform init failed"; }
     trap finish EXIT
     trap 'exit 130' INT TERM HUP
+    terraform -chdir="${CLUSTER_DIR}" init -input=false -no-color >"${WORK}/init.log" 2>&1 \
+        || { tail -20 "${WORK}/init.log" >&2; die "terraform init failed"; }
     terraform_ apply >"${WORK}/apply.log" 2>&1 \
         || { tail -30 "${WORK}/apply.log" >&2; die "terraform apply failed"; }
     aws_ eks describe-cluster --name "${NAME}" \

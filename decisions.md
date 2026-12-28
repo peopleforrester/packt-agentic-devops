@@ -354,3 +354,15 @@ Answer: not until staging holds the patches. The comment cited commit b2274dc, w
 Decided by: the coordinator under Michael's standing rules, not by Michael.
 
 What it changes: the run that carries the patches to staging escalates the comment in the same report, because the dispatcher opens an escalation only after that run's branch has merged. The comment names the files on staging and cites no commit id, since the merge can give the commits new ids.
+
+## The throwaway cluster root pins each module to one version (issue #93)
+
+Date: 2026-12-28
+
+Question: the trace-link check stopped at `terraform init` on its first run from a fresh clone. `scripts/provision/dev-cluster` asked for the EKS module as `~> 21.0`, Terraform took 21.31.0, and that module needs a newer AWS provider than the committed lock file holds (6.55.0). Does the lock move up, or does the module stay where the lock was made?
+
+Answer: the modules stay where the lock was made, each named by one exact version: EKS 21.24.2, VPC 5.21.0 and Pod Identity 1.12.1. A lock file covers providers and not modules, so a refreshed lock would have failed the same way at the module's next provider bump.
+
+Decided by: hecaton's run on #93, from the two corrections the custodian tier named after the failed run.
+
+What it changes: from a fresh clone, `terraform init` installs the locked providers and leaves the lock file as committed, and a read-only plan against the `accen-dev` account lists 63 resources to add. That is the number the earlier throwaway cluster was destroyed with. `tests/test_gateway_trace_link_check.py` fails on a version range in that root. The check also removes its work directory when `terraform init` fails. The link is still unseen on a cluster until the script has run.
