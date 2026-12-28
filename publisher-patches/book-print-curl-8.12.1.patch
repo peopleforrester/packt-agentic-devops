@@ -1,8 +1,8 @@
-From 8b93464789488d0eb20f8fe18a7f0d393a90b52f Mon Sep 17 00:00:00 2001
+From 426aa070d8581d92f29e207b764577cf723c1fbb Mon Sep 17 00:00:00 2001
 From: hecaton <hecaton@localhost>
 Date: Wed, 16 Dec 2026 13:06:44 -0500
-Subject: [PATCH] Pin curl to 8.12.1, the tag the book's kubectl run commands
- use
+Subject: [PATCH 4/5] Pin curl to 8.12.1, the tag the book's kubectl run
+ commands use
 
 Six printed commands run curlimages/curl:8.12.1 (pages 135, 157, 174, 193
 and twice on 197). The repository pinned and mirrored 8.11.0, so on a
@@ -18,14 +18,31 @@ gid 102 in 8.12.1, against 100 and 101 in 8.11.0, read from each image's
 /etc/passwd and /etc/group. The seed job's runAsUser and runAsGroup follow.
 A test fails if any curl image in the tree is another tag, the mirror list
 drops 8.12.1, or the seed job's uid and gid are not the 8.12.1 pair.
+
+images.lock names the 8.12.1 mirror by the digest it was copied with. No
+tarball of it has been saved, so its last column is -.
 ---
+ images.lock                                   |  2 +-
  scripts/mirror-images.sh                      |  2 +-
  scripts/smoke-test.sh                         |  2 +-
  .../gitea-config/manifests/seed-job.yaml      | 10 ++++----
  tests/conftest.py                             |  2 +-
  tests/test_matches_print.py                   | 24 +++++++++++++++++++
- 5 files changed, 33 insertions(+), 7 deletions(-)
+ 6 files changed, 34 insertions(+), 8 deletions(-)
 
+diff --git a/images.lock b/images.lock
+index b1855fd..19271c7 100644
+--- a/images.lock
++++ b/images.lock
+@@ -9,7 +9,7 @@
+ # claude-config/rules/infra/image-retention.md there.
+ node:24-trixie-slim sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0 upstream:https://github.com/docker-library/official-images 2026-11-13
+ vllm/vllm-openai-cpu:v0.23.0-x86_64 sha256:6240a6bba604e607300e47490e3477211f968bdf125211bb877d19a70b8fe844 upstream:https://github.com/vllm-project/vllm 2026-11-13
+-ghcr.io/peopleforrester/curl:8.11.0 sha256:83a505ba2ba62f208ed6e410c268b7b9aa48f0f7b403c8108b9773b44199dbba upstream:https://github.com/curl/curl-container 2026-11-13
++ghcr.io/peopleforrester/curl:8.12.1 sha256:94e9e444bcba979c2ea12e27ae39bee4cd10bc7041a472c4727a558e213744e6 upstream:https://github.com/curl/curl-container -
+ ghcr.io/peopleforrester/openbao:2.5.5 sha256:6150c4a6b62067db6141c8da7a6a6b5763f4f47c315343d0c848b40fecdfd452 upstream:https://github.com/openbao/openbao 2026-11-13
+ docker.io/library/nginx:1.27 sha256:6784fb0834aa7dbbe12e3d7471e69c290df3e6ba810dc38b34ae33d3c1c05f7d upstream:https://github.com/nginx/docker-nginx 2026-11-13
+ ghcr.io/peopleforrester/llm-guard-api:0.3.16 sha256:bea3efb1220ad18149b73de625c55e6d835bf8b45023a089a3762012a86550ba repo:peopleforrester/llm-guard-cpu-offline 2026-11-13
 diff --git a/scripts/mirror-images.sh b/scripts/mirror-images.sh
 index 25c90c5..5895235 100755
 --- a/scripts/mirror-images.sh
@@ -40,10 +57,10 @@ index 25c90c5..5895235 100755
  )
  
 diff --git a/scripts/smoke-test.sh b/scripts/smoke-test.sh
-index deacb3b..c4e845c 100755
+index 9e40e40..04ddb05 100755
 --- a/scripts/smoke-test.sh
 +++ b/scripts/smoke-test.sh
-@@ -33,7 +33,7 @@ guard_context() {
+@@ -34,7 +34,7 @@ guard_context() {
  # Run a one-shot curl inside the cluster and echo "<http_code>\n<body>".
  incluster_curl() {
      local url="$1"; shift

@@ -1,0 +1,748 @@
+From 2a5728d85d4edee21b637e22f7c855b4a14bad3c Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Mon, 28 Dec 2026 07:46:15 +0100
+Subject: [PATCH 5/5] Ship the Chapter 9 golden-path tests page 235 says are
+ here
+
+Page 235 says tests/wait_for.py, tests/test_golden_path.py,
+tests/invoke_agent.sh, tests/test_observability.py and the conftest fixtures
+gitea_head, rendered_dir, session and tempo_url are in this repository. None
+of them was. They are now, with the printed functions as printed, a
+kubectl_json fixture for Chapter 6's helper, and the two contract tests of
+page 227 in tests/test_template_render.py, which needs no cluster.
+invoke_agent.sh sends the A2A message/send body, because the agent refuses
+the chat body on page 238.
+
+The printed tests could not pass against the platform as it stood, so it now
+matches the pages they rely on:
+
+- The AppProject allows .../agents/* (page 229). It allowed .../platform/*,
+  so it refused every Application the ApplicationSet generates.
+- The generated Application carries the repository label (page 231).
+- The generated route rewrites its prefix to / (page 226). The agent serves
+  nothing at /agents/<name>.
+- The generated Agent is told to operate read-only (page 223).
+- The skeleton's contract test expects agentgateway-proxy and reports the
+  4 passed of page 236; it reported 1 failed, 3 passed.
+- Agents record the X-Request-ID header and the collector copies it to
+  request.id (page 239), so the printed Tempo query has something to match.
+---
+ .gitignore                                    |   4 +
+ docs/book-name-mapping.md                     |  23 +++-
+ .../opentelemetry-collector/application.yaml  |  13 +-
+ .../2-ai-plane/kagent/application.yaml        |   9 ++
+ .../skeleton/manifests/agent.yaml             |   1 +
+ .../skeleton/manifests/httproute.yaml         |   8 ++
+ .../skeleton/tests/requirements.txt           |   5 +-
+ .../skeleton/tests/test_contract.py           |   9 +-
+ .../3-self-service/applicationset.yaml        |   4 +
+ .../platform/3-self-service/appproject.yaml   |   7 +-
+ tests/conftest.py                             | 124 ++++++++++++++++++
+ tests/invoke_agent.sh                         |  40 ++++++
+ tests/test_golden_path.py                     |  72 ++++++++++
+ tests/test_matches_print.py                   |  47 ++++++-
+ tests/test_observability.py                   |  73 +++++++++++
+ tests/test_template_render.py                 |  34 +++++
+ tests/wait_for.py                             |  15 +++
+ 17 files changed, 472 insertions(+), 16 deletions(-)
+ create mode 100755 tests/invoke_agent.sh
+ create mode 100644 tests/test_golden_path.py
+ create mode 100644 tests/test_observability.py
+ create mode 100644 tests/test_template_render.py
+ create mode 100644 tests/wait_for.py
+
+diff --git a/.gitignore b/.gitignore
+index 2a873d6..e4062dc 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -29,6 +29,10 @@ crash.*.log
+ *.tfvars
+ !*.tfvars.example
+ 
++# tests/invoke_agent.sh writes these for tests/test_observability.py.
++/response.json
++/request-id.txt
++
+ # The chapter 2 lab writes its output here. It is generated, not source.
+ out/
+ 
+diff --git a/docs/book-name-mapping.md b/docs/book-name-mapping.md
+index 3578035..19f1a3a 100644
+--- a/docs/book-name-mapping.md
++++ b/docs/book-name-mapping.md
+@@ -31,13 +31,26 @@ exactly those names. Nothing to do.
+ | `test_agent_ready.py` | 3 | `tests/test_phase_5_agent_runtime.py` | Named for the phase, not for the condition it waits on |
+ | `test_mcp_contract.py` | 1 | `tests/test_phase_5_agent_runtime.py` | The MCP assertions live with the agent runtime that exercises them |
+ | `test_phase_6_serving.py` | 3 | `tests/test_phase_6_model_serving.py` | The phase is called model serving |
+-| `test_observability.py` | 1 | `tests/test_phase_2_observability.py` | Asserted at the phase where the plane is built |
+-| `test_golden_path.py` | 1 | `tests/test_phase_7_self_service.py` | The golden path is what phase 7 delivers |
+ 
+ Two of those, `test_gateway_contract.py` and `test_mcp_contract.py`, have no single counterpart
+ because their assertions were merged into the phase file. Splitting them back out would create files
+ that duplicate a phase gate, so the book should cite the phase test.
+ 
++### Chapter 9's golden-path files are here under the names it prints
++
++| Book names | What it does |
++|---|---|
++| `tests/wait_for.py` | `eventually`, the bounded wait |
++| `tests/test_golden_path.py` | Repository revision, Application, Agent and route for `incident-triage` |
++| `tests/invoke_agent.sh` | Sends the safe request, with the A2A body the agent accepts |
++| `tests/test_observability.py` | The trace carrying the request's identifier, and the policy results |
++
++`tests/conftest.py` supplies `gitea_head`, `rendered_dir`, `session`, `tempo_url` and
++`kubectl_json`. The two contract tests the chapter prints over `rendered_dir` are in
++`tests/test_template_render.py`, because they need no cluster. `test_golden_path.py` and
++`test_observability.py` need the `incident-triage` service the chapter submits, so on a cluster
++without it they fail and say so.
++
+ ### `test_contract.py` is not in this repository, and should not be
+ 
+ Chapter 9 names `tests/test_contract.py` twice. It is not one of this repo's tests. It is a file in
+@@ -77,8 +90,10 @@ scaffolder emits them:
+ `catalog-info.yaml`, `manifests/agent.yaml`, `manifests/httproute.yaml`,
+ `manifests/kustomization.yaml`, `tests/test_contract.py`, `README.md`.
+ 
+-The chapter also installs `tests/requirements.txt` before running the contract tests, which ships
+-alongside them. The contract test has four tests, matching the "4 passed" the chapter prints.
++The chapter runs the contract tests with
++`uv run --with pytest --with pyyaml python -m pytest -q tests/test_contract.py`.
++`tests/requirements.txt` ships alongside them for a reader without uv. The contract test has four
++tests, matching the "4 passed" the chapter prints.
+ 
+ ## Scripts
+ 
+diff --git a/solution/platform/1-foundation/opentelemetry-collector/application.yaml b/solution/platform/1-foundation/opentelemetry-collector/application.yaml
+index 90fa442..3cd7a93 100644
+--- a/solution/platform/1-foundation/opentelemetry-collector/application.yaml
++++ b/solution/platform/1-foundation/opentelemetry-collector/application.yaml
+@@ -42,6 +42,17 @@ spec:
+             # IMDS) plus env is enough. Dropping eks avoids the CrashLoopBackOff.
+             resourcedetection:
+               detectors: [env, ec2]
++            # Copies the captured X-Request-ID header to `request.id`, the attribute Chapter 9
++            # searches Tempo for. The instrumentation records a header as a list, because a request
++            # may repeat it. The kagent Application turns the capture on for the agents.
++            transform/request_id:
++              error_mode: ignore
++              trace_statements:
++                - context: span
++                  conditions:
++                    - attributes["http.request.header.x_request_id"] != nil
++                  statements:
++                    - set(attributes["request.id"], attributes["http.request.header.x_request_id"][0])
+           exporters:
+             otlp/tempo:
+               endpoint: tempo.observability.svc:4317
+@@ -57,7 +68,7 @@ spec:
+             pipelines:
+               traces:
+                 receivers: [otlp]
+-                processors: [memory_limiter, resourcedetection, batch]
++                processors: [memory_limiter, resourcedetection, transform/request_id, batch]
+                 exporters: [otlp/tempo]
+               # The agentgateway audit policy sends access logs here over OTLP. Without this
+               # entry the chart's default logs pipeline applies, whose only exporter is debug,
+diff --git a/solution/platform/2-ai-plane/kagent/application.yaml b/solution/platform/2-ai-plane/kagent/application.yaml
+index 7406823..c6ad111 100644
+--- a/solution/platform/2-ai-plane/kagent/application.yaml
++++ b/solution/platform/2-ai-plane/kagent/application.yaml
+@@ -57,6 +57,15 @@ spec:
+         #
+         # kagent exports natively, so this is the path that works. The annotation stays because a
+         # Kyverno policy requires it, but it is not what produces the traces.
++        # THE CONTROLLER HANDS ITS OWN `OTEL_*` VARIABLES TO EVERY AGENT IT CREATES
++        # (collectOtelEnvFromProcess in kagent v0.9.9's adk_api_translator.go). This one makes an
++        # agent's server span record the X-Request-ID header, as http.request.header.x_request_id.
++        # The collector's transform/request_id processor copies that to `request.id`, which is the
++        # attribute tests/test_observability.py searches for.
++        controller:
++          env:
++            - name: OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_SERVER_REQUEST
++              value: x-request-id
+         otel:
+           tracing:
+             enabled: true
+diff --git a/solution/platform/3-self-service/agent-service/skeleton/manifests/agent.yaml b/solution/platform/3-self-service/agent-service/skeleton/manifests/agent.yaml
+index 68f0865..f968eee 100644
+--- a/solution/platform/3-self-service/agent-service/skeleton/manifests/agent.yaml
++++ b/solution/platform/3-self-service/agent-service/skeleton/manifests/agent.yaml
+@@ -16,3 +16,4 @@ spec:
+     modelConfig: ${{ values.modelConfig }}
+     systemMessage: |
+       ${{ values.systemMessage }}
++      Operate read-only. Cite evidence and escalate uncertainty.
+diff --git a/solution/platform/3-self-service/agent-service/skeleton/manifests/httproute.yaml b/solution/platform/3-self-service/agent-service/skeleton/manifests/httproute.yaml
+index e51ccd8..82803c8 100644
+--- a/solution/platform/3-self-service/agent-service/skeleton/manifests/httproute.yaml
++++ b/solution/platform/3-self-service/agent-service/skeleton/manifests/httproute.yaml
+@@ -32,6 +32,14 @@ spec:
+         - path:
+             type: PathPrefix
+             value: /agents/${{ values.name }}
++      # The agent serves A2A at its root. Without this rewrite it receives /agents/<name> and
++      # answers 404.
++      filters:
++        - type: URLRewrite
++          urlRewrite:
++            path:
++              type: ReplacePrefixMatch
++              replacePrefixMatch: /
+       backendRefs:
+         - name: ${{ values.name }}
+           port: 8080
+diff --git a/solution/platform/3-self-service/agent-service/skeleton/tests/requirements.txt b/solution/platform/3-self-service/agent-service/skeleton/tests/requirements.txt
+index db03368..7c217ef 100644
+--- a/solution/platform/3-self-service/agent-service/skeleton/tests/requirements.txt
++++ b/solution/platform/3-self-service/agent-service/skeleton/tests/requirements.txt
+@@ -1,9 +1,8 @@
+ # ABOUTME: What the generated service's contract tests need. Deliberately two lines.
+ # ABOUTME: These tests parse YAML and assert on it; they never contact the cluster.
+ #
+-# Installed by the command in the chapter:
+-#     pip install -r tests/requirements.txt
+-#     pytest -q tests/test_contract.py
++# The chapter runs them with uv, which needs no install step:
++#     uv run --with pytest --with pyyaml python -m pytest -q tests/test_contract.py
+ #
+ # Pinned, matching the rest of this repository, and resolved on 2026-09-23. Raise them when you
+ # raise the rest; nothing here depends on a version-specific behavior.
+diff --git a/solution/platform/3-self-service/agent-service/skeleton/tests/test_contract.py b/solution/platform/3-self-service/agent-service/skeleton/tests/test_contract.py
+index e94178f..dd2c704 100644
+--- a/solution/platform/3-self-service/agent-service/skeleton/tests/test_contract.py
++++ b/solution/platform/3-self-service/agent-service/skeleton/tests/test_contract.py
+@@ -27,8 +27,9 @@ REPO = Path(__file__).resolve().parents[1]
+ MANIFESTS = REPO / "manifests"
+ 
+ # Matches an unrendered scaffolder delimiter or a provisioning token. Written escaped so
+-# the literal delimiter never appears in this file. See the module docstring.
+-UNRENDERED = re.compile(r"\$\{\{|REPLACE_WITH_")
++# neither marker appears literally in this file: the scaffolder would consume the first, and the
++# template repository's own scan of a rendered copy would report the second. See the docstring.
++UNRENDERED = re.compile(r"\$\{\{|REPLACE[_]WITH_")
+ 
+ # Annotations the AI-plane Kyverno policies require on a generated agent:
+ # ai-require-llm-guard-reference and ai-require-otel-annotations.
+@@ -133,8 +134,8 @@ def test_required_controls_survived_generation(agent, route):
+     )
+ 
+     parents = [parent["name"] for parent in route["spec"]["parentRefs"]]
+-    assert "agentgateway" in parents, (
+-        f"route attaches to {parents}, not agentgateway; traffic would bypass LLM Guard "
++    assert "agentgateway-proxy" in parents, (
++        f"route attaches to {parents}, not agentgateway-proxy; traffic would bypass LLM Guard "
+         "and the audit access log"
+     )
+ 
+diff --git a/solution/platform/3-self-service/applicationset.yaml b/solution/platform/3-self-service/applicationset.yaml
+index ad586b8..421697a 100644
+--- a/solution/platform/3-self-service/applicationset.yaml
++++ b/solution/platform/3-self-service/applicationset.yaml
+@@ -36,6 +36,10 @@ spec:
+   template:
+     metadata:
+       name: "agent-{{ .repository }}"
++      # Inventory, alerts and tests/test_golden_path.py select the Application by its repository.
++      labels:
++        app.kubernetes.io/managed-by: agent-services
++        agentic-platform.io/repository: "{{ .repository }}"
+     spec:
+       # The scoped project, not `default`. `default` permits any repo, any namespace and any
+       # resource kind, which would make the golden path a way to create a cluster-admin-shaped
+diff --git a/solution/platform/3-self-service/appproject.yaml b/solution/platform/3-self-service/appproject.yaml
+index 81a1ed6..fc3bbdc 100644
+--- a/solution/platform/3-self-service/appproject.yaml
++++ b/solution/platform/3-self-service/appproject.yaml
+@@ -6,8 +6,9 @@
+ # run a template to create a cluster-admin-shaped Application, which is a larger grant than the
+ # template appears to hand out.
+ #
+-# The restrictions below are the contract: agent services come from this repo, land in `kagent`,
+-# and may not create cluster-scoped resources.
++# The restrictions below are the contract: agent services come from the `agents` organization in
++# Gitea, which the ApplicationSet scans, land in `kagent`, and may not create cluster-scoped
++# resources.
+ apiVersion: argoproj.io/v1alpha1
+ kind: AppProject
+ metadata:
+@@ -24,7 +25,7 @@ metadata:
+ spec:
+   description: Applications generated by the agent-service golden path.
+   sourceRepos:
+-    - http://gitea-http.gitea.svc:3000/platform/*
++    - http://gitea-http.gitea.svc:3000/agents/*
+   destinations:
+     - server: https://kubernetes.default.svc
+       namespace: kagent
+diff --git a/tests/conftest.py b/tests/conftest.py
+index 5d0b47b..ab2dafd 100644
+--- a/tests/conftest.py
++++ b/tests/conftest.py
+@@ -1,10 +1,14 @@
+ # ABOUTME: Shared pytest helpers for the phase gate tests. All cluster access goes
+ # ABOUTME: through an explicit kubeconfig and a context guard, never the shared default.
++import base64
++import contextlib
+ import json
+ import os
+ import re
++import select
+ import subprocess
+ import time
++from pathlib import Path
+ 
+ import pytest
+ 
+@@ -179,3 +183,123 @@ def agent_traffic():
+         "default in the kagent chart; check OTEL_TRACING_ENABLED on the agent pod before "
+         "suspecting the collector or Tempo."
+     )
++
++
++# The fixtures Chapter 9's golden-path tests take. The generated service is the one the chapter
++# submits, so its values are the chapter's.
++GOLDEN_PATH_PARAMETERS = {
++    "name": "incident-triage",
++    "description": "Governed agent service for incident triage",
++    "owner": "group:default/network-operations",
++    "systemMessage": (
++        "Summarize Kubernetes workload symptoms using read-only evidence and recommend the next "
++        "human check."
++    ),
++    "modelConfig": "vllm-qwen3",
++}
++AGENT_SERVICE = os.path.join(REPO_ROOT, "solution", "platform", "3-self-service", "agent-service")
++_SCAFFOLDER_EXPRESSION = re.compile(r"\$\{\{\s*(\w+)\.(\w+)\s*\}\}")
++
++
++def _render(text, scope, values):
++    """Substitute `scope.name` expressions, the only kind this template uses.
++
++    Any other expression is left as it stands, so the placeholder test reports it. A name the
++    template does not define raises KeyError.
++    """
++    return _SCAFFOLDER_EXPRESSION.sub(
++        lambda match: values[match[2]] if match[1] == scope else match[0], text
++    )
++
++
++@contextlib.contextmanager
++def _port_forward(namespace, target, port):
++    """Forward a free local port to an in-cluster Service and yield the local port."""
++    needs_cluster()
++    process = subprocess.Popen(
++        ["kubectl", "--kubeconfig", KUBECONFIG_FILE, "port-forward", "-n", namespace, target,
++         f":{port}"],
++        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
++    )
++    try:
++        ready, _, _ = select.select([process.stdout], [], [], 30)
++        line = process.stdout.readline() if ready else "no answer from kubectl within 30s"
++        match = re.match(r"Forwarding from 127\.0\.0\.1:(\d+)", line)
++        assert match, f"port-forward to {target} in {namespace} failed: {line.strip()}"
++        yield int(match[1])
++    finally:
++        process.terminate()
++        process.wait(timeout=10)
++
++
++@pytest.fixture(scope="session")
++def kubectl_json():
++    """Chapter 6's helper: run kubectl with the given arguments and return its JSON."""
++    return get_json
++
++
++@pytest.fixture(scope="session")
++def rendered_dir(tmp_path_factory):
++    """The skeleton rendered the way the template's fetch step renders it, without Backstage."""
++    import yaml
++
++    template = yaml.safe_load(Path(AGENT_SERVICE, "template.yaml").read_text())
++    fetch = next(s for s in template["spec"]["steps"] if s["action"] == "fetch:template")
++    values = {
++        name: _render(expression, "parameters", GOLDEN_PATH_PARAMETERS)
++        for name, expression in fetch["input"]["values"].items()
++    }
++    skeleton = Path(AGENT_SERVICE, fetch["input"]["url"])
++    out = tmp_path_factory.mktemp("rendered") / values["name"]
++    for source in sorted(skeleton.rglob("*")):
++        if source.is_file() and "__pycache__" not in source.parts:
++            target = out / source.relative_to(skeleton)
++            target.parent.mkdir(parents=True, exist_ok=True)
++            target.write_text(_render(source.read_text(), "values", values))
++    return out
++
++
++@pytest.fixture(scope="session")
++def gitea_head():
++    """The SHA at the tip of the generated repository's default branch.
++
++    Read from Gitea itself, so an Application synced to an earlier revision does not match it.
++    """
++    secret = get_json("get", "secret", "gitea-seed-creds", "-n", "gitea")["data"]
++    user, password = (base64.b64decode(secret[key]).decode() for key in ("username", "password"))
++    basic = base64.b64encode(f"{user}:{password}".encode()).decode()
++    repository = f"agents/{GOLDEN_PATH_PARAMETERS['name']}.git"
++    with _port_forward("gitea", "svc/gitea-http", 3000) as port:
++        # The credential travels in the environment, so it is not in the process list.
++        result = subprocess.run(
++            ["git", "ls-remote", f"http://127.0.0.1:{port}/{repository}", "refs/heads/main"],
++            capture_output=True, text=True, timeout=60,
++            env={
++                **os.environ,
++                "GIT_TERMINAL_PROMPT": "0",
++                "GIT_CONFIG_COUNT": "1",
++                "GIT_CONFIG_KEY_0": "http.extraHeader",
++                "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
++            },
++        )
++    assert result.returncode == 0 and result.stdout, (
++        f"Gitea has no main branch at {repository}; submit the golden path first. "
++        f"{result.stderr.strip()}"
++    )
++    return result.stdout.split()[0]
++
++
++@pytest.fixture(scope="session")
++def session():
++    """One HTTP session for the queries a test sends to Tempo."""
++    import requests
++
++    with requests.Session() as http:
++        yield http
++
++
++@pytest.fixture(scope="session")
++def tempo_url():
++    """Tempo's query API, forwarded from the cluster to this machine."""
++    with _port_forward("observability", "svc/tempo", 3200) as port:
++        yield f"http://127.0.0.1:{port}"
+diff --git a/tests/invoke_agent.sh b/tests/invoke_agent.sh
+new file mode 100755
+index 0000000..571f3e7
+--- /dev/null
++++ b/tests/invoke_agent.sh
+@@ -0,0 +1,40 @@
++#!/usr/bin/env bash
++# ABOUTME: Sends Chapter 9's read-only question to the generated incident-triage agent through the
++# ABOUTME: shared Gateway, and keeps the response and the request identifier for the trace test.
++#
++# Usage, with the Gateway forwarded to this machine:
++#   kubectl -n agentgateway port-forward svc/agentgateway-proxy 8080:80
++#   AGENTGATEWAY_HOST=localhost:8080 bash tests/invoke_agent.sh
++#
++# The agent speaks A2A over JSON-RPC 2.0, so the body is the 0.3 `message/send` request that
++# tests/conftest.py also sends. The pinned kagent advertises 0.3 and 1.0 in the agent's card; read
++# the card again before moving the kagent pin.
++#
++# Writes response.json and request-id.txt at the root of this repository, where
++# tests/test_observability.py reads the identifier. Both are ignored by Git.
++set -euo pipefail
++
++: "${AGENTGATEWAY_HOST:?set it to the host[:port] that reaches agentgateway-proxy}"
++cd "$(dirname "${BASH_SOURCE[0]}")/.."
++
++# A failed call must not leave an earlier run's identifier for the trace test to find.
++rm -f response.json request-id.txt
++
++REQUEST_ID="golden-$(date -u +%Y%m%dT%H%M%SZ)"
++jq -n --arg id "$REQUEST_ID" \
++    --arg text 'List pods in kagent and report only observable failures.' \
++    '{jsonrpc: "2.0", id: $id, method: "message/send",
++      params: {message: {role: "user", messageId: $id, kind: "message",
++                         parts: [{kind: "text", text: $text}]}}}' |
++    curl -fsS "http://$AGENTGATEWAY_HOST/agents/incident-triage" \
++        -H 'Content-Type: application/json' \
++        -H "X-Request-ID: $REQUEST_ID" \
++        -d @- |
++    tee response.json
++
++# JSON-RPC reports a failure in the body of an HTTP 200, which curl -f lets through.
++if ! jq -e 'has("result")' response.json >/dev/null; then
++    printf '\nERROR: the agent answered without a result; see response.json\n' >&2
++    exit 1
++fi
++printf '%s\n' "$REQUEST_ID" > request-id.txt
+diff --git a/tests/test_golden_path.py b/tests/test_golden_path.py
+new file mode 100644
+index 0000000..94d5fc8
+--- /dev/null
++++ b/tests/test_golden_path.py
+@@ -0,0 +1,72 @@
++# ABOUTME: Verifies one generated service end to end: repository revision, Application, Agent, route.
++# ABOUTME: Run it after submitting Chapter 9's form with the name incident-triage.
++#
++# Every check selects that one service. A healthy object that belongs to another service, or to an
++# earlier revision of this one, does not count.
++import pytest
++
++from wait_for import eventually
++
++AGENT = "incident-triage"
++
++pytestmark = pytest.mark.integration
++
++
++def test_application_reaches_the_repository_head(kubectl_json, gitea_head):
++    """The ApplicationSet polls Gitea and Argo CD polls the repository, so give both time."""
++
++    def synced():
++        apps = kubectl_json(
++            "get", "applications", "-n", "argocd",
++            "-l", f"agentic-platform.io/repository={AGENT}",
++        )["items"]
++        assert apps, f"no Application carries agentic-platform.io/repository={AGENT}"
++        sync = apps[0].get("status", {}).get("sync", {})
++        assert (sync.get("status"), sync.get("revision")) == ("Synced", gitea_head), sync
++
++    eventually(synced)
++
++
++def test_application_correlates(kubectl_json, gitea_head):
++    apps = kubectl_json(
++        "get", "applications", "-n", "argocd",
++        "-l", "agentic-platform.io/repository=incident-triage",
++    )["items"]
++    assert len(apps) == 1, [item["metadata"]["name"] for item in apps]
++    app = apps[0]
++    assert app["spec"]["source"]["repoURL"].endswith(
++        "/agents/incident-triage.git"
++    )
++    assert app["status"]["sync"]["revision"] == gitea_head
++    assert app["status"]["sync"]["status"] == "Synced"
++
++
++def test_agent_status_describes_the_current_spec(kubectl_json):
++    """An Agent keeps an old Ready condition while a changed spec is processed."""
++
++    def current():
++        agent = kubectl_json("get", "agents.kagent.dev", AGENT, "-n", "kagent")
++        generation = agent["metadata"]["generation"]
++        status = agent.get("status", {})
++        assert status.get("observedGeneration") == generation, (
++            f"generation={generation} observed={status.get('observedGeneration')}"
++        )
++        ready = [c for c in status.get("conditions", []) if c["type"] == "Ready"]
++        assert ready and ready[0]["status"] == "True", status.get("conditions")
++
++    eventually(current)
++
++
++def test_route_is_accepted_by_the_shared_gateway(kubectl_json):
++    def accepted():
++        route = kubectl_json("get", "httproute", AGENT, "-n", "kagent")
++        parents = [
++            parent for parent in route.get("status", {}).get("parents", [])
++            if parent["parentRef"]["name"] == "agentgateway-proxy"
++        ]
++        assert parents, "agentgateway-proxy has not reported on this route"
++        conditions = {c["type"]: c["status"] for c in parents[0]["conditions"]}
++        assert conditions.get("Accepted") == "True", conditions
++        assert conditions.get("ResolvedRefs") == "True", conditions
++
++    eventually(accepted)
+diff --git a/tests/test_matches_print.py b/tests/test_matches_print.py
+index c45a7e4..cffcf30 100644
+--- a/tests/test_matches_print.py
++++ b/tests/test_matches_print.py
+@@ -16,7 +16,8 @@ GATEWAY = os.path.join(AI_PLANE, "agentgateway-runtime", "manifests", "gateway.y
+ KUBE_PROMETHEUS_STACK = os.path.join(
+     REPO_ROOT, "solution", "platform", "1-foundation", "kube-prometheus-stack", "application.yaml"
+ )
+-APPLICATIONSET = os.path.join(REPO_ROOT, "solution", "platform", "3-self-service", "applicationset.yaml")
++SELF_SERVICE = os.path.join(REPO_ROOT, "solution", "platform", "3-self-service")
++APPLICATIONSET = os.path.join(SELF_SERVICE, "applicationset.yaml")
+ GITEA_SEED_JOB = os.path.join(
+     REPO_ROOT, "solution", "platform", "1-foundation", "gitea-config", "manifests", "seed-job.yaml"
+ )
+@@ -114,3 +115,47 @@ def test_applicationset_reads_the_secret_the_seed_job_writes():
+         if rel != os.path.join("tests", "test_matches_print.py") and "gitea-scm-token" in text
+     ]
+     assert not stale, "files still name gitea-scm-token: " + ", ".join(stale)
++
++
++def test_a_generated_application_is_labeled_and_allowed_by_its_project():
++    """Page 230 prints sourceRepos .../agents/*, and page 231 the repository label tests select on.
++
++    A project that allows another organization rejects every Application the ApplicationSet makes.
++    """
++    appset = yaml.safe_load(open(APPLICATIONSET))
++    gitea = appset["spec"]["generators"][0]["scmProvider"]["gitea"]
++    project = yaml.safe_load(open(os.path.join(SELF_SERVICE, "appproject.yaml")))
++    assert project["spec"]["sourceRepos"] == [f"{gitea['api']}/{gitea['owner']}/*"]
++    labels = appset["spec"]["template"]["metadata"].get("labels", {})
++    assert labels.get("agentic-platform.io/repository") == "{{ .repository }}", labels
++
++
++def test_the_generated_route_strips_its_prefix(rendered_dir):
++    """Page 226: the agent serves A2A at its root, so /agents/<name> has to be rewritten to /."""
++    route = yaml.safe_load((rendered_dir / "manifests" / "httproute.yaml").read_text())
++    rewrites = [
++        f["urlRewrite"]["path"]
++        for rule in route["spec"]["rules"] for f in rule.get("filters", [])
++        if f["type"] == "URLRewrite"
++    ]
++    assert rewrites == [{"type": "ReplacePrefixMatch", "replacePrefixMatch": "/"}]
++
++
++def test_the_request_identifier_reaches_the_span_attribute_the_book_queries():
++    """Page 239 searches Tempo for span.request.id, which needs a capture and a promotion."""
++    kagent = yaml.safe_load(open(os.path.join(AI_PLANE, "kagent", "application.yaml")))
++    env = kagent["spec"]["source"]["helm"]["valuesObject"].get("controller", {}).get("env", [])
++    header = {e["name"]: e["value"] for e in env}.get(
++        "OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_SERVER_REQUEST"
++    )
++    assert header == "x-request-id", f"agents capture header {header!r}"
++    captured = "http.request.header." + header.replace("-", "_")
++
++    collector = yaml.safe_load(open(os.path.join(
++        REPO_ROOT, "solution", "platform", "1-foundation", "opentelemetry-collector",
++        "application.yaml",
++    )))
++    config = collector["spec"]["source"]["helm"]["valuesObject"]["config"]
++    assert "transform/request_id" in config["service"]["pipelines"]["traces"]["processors"]
++    statements = config["processors"]["transform/request_id"]["trace_statements"][0]["statements"]
++    assert statements == [f'set(attributes["request.id"], attributes["{captured}"][0])']
+diff --git a/tests/test_observability.py b/tests/test_observability.py
+new file mode 100644
+index 0000000..fa17715
+--- /dev/null
++++ b/tests/test_observability.py
+@@ -0,0 +1,73 @@
++# ABOUTME: Verifies the evidence one safe request leaves: a trace carrying its identifier, and a
++# ABOUTME: PolicyReport in which every result for the generated Agent passes.
++#
++# Run it after tests/invoke_agent.sh, which sends the request and writes request-id.txt.
++#
++# `request.id` reaches the span in two steps, and the attribute names are pinned beside each other.
++# The kagent Application sets OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_SERVER_REQUEST, so the
++# agent's server span records the header, and the collector's transform/request_id processor copies
++# that value to `request.id`.
++import os
++
++import pytest
++
++from conftest import REPO_ROOT, needs_cluster
++from wait_for import eventually
++
++AGENT = "incident-triage"
++REQUEST_ID_FILE = os.path.join(REPO_ROOT, "request-id.txt")
++
++pytestmark = pytest.mark.integration
++
++
++@pytest.fixture
++def request_id():
++    needs_cluster()
++    assert os.path.isfile(REQUEST_ID_FILE), "no request-id.txt; run tests/invoke_agent.sh first"
++    with open(REQUEST_ID_FILE) as handle:
++        return handle.read().strip()
++
++
++def find_trace(session, tempo_url, request_id):
++    response = session.get(
++        f"{tempo_url}/api/search",
++        params={"q": (
++            '{ resource.service.name = "incident-triage" '
++            f'&& span.request.id = "{request_id}" }}'
++        )},
++        timeout=10,
++    )
++    response.raise_for_status()
++    traces = response.json().get("traces", [])
++    assert traces, f"no trace for {request_id}"
++    return traces[0]["traceID"]
++
++
++def test_the_request_left_a_trace(session, tempo_url, request_id):
++    """Tempo is eventually consistent; Table 9.2 gives a trace 60 seconds to become searchable."""
++    assert eventually(lambda: find_trace(session, tempo_url, request_id), timeout=60)
++
++
++def test_every_policy_result_for_the_agent_passes(kubectl_json):
++    """No report yet is not a pass, so wait for one before reading its results.
++
++    Kyverno writes one PolicyReport per resource and names that resource in the report's `scope`.
++    """
++
++    def results():
++        reports = kubectl_json("get", "policyreport", "-n", "kagent")["items"]
++        found = [
++            result
++            for report in reports
++            if report.get("scope", {}).get("kind") == "Agent"
++            and report["scope"].get("name") == AGENT
++            for result in report.get("results", [])
++        ]
++        assert found, f"no PolicyReport covers Agent {AGENT} yet"
++        return found
++
++    failing = [
++        (r["policy"], r.get("rule"), r["result"], r.get("message"))
++        for r in eventually(results) if r["result"] != "pass"
++    ]
++    assert not failing, failing
+diff --git a/tests/test_template_render.py b/tests/test_template_render.py
+new file mode 100644
+index 0000000..71a2d0b
+--- /dev/null
++++ b/tests/test_template_render.py
+@@ -0,0 +1,34 @@
++# ABOUTME: Chapter 9's two contract tests over a rendered copy of the agent-service skeleton.
++# ABOUTME: They need no cluster and no Backstage, so CI catches a template defect first.
++#
++# They live here and not in the skeleton. `fetch:template` renders every file under the skeleton
++# through nunjucks, so a placeholder check inside it has its own delimiter consumed at generation
++# time and then passes on every repository.
++import re
++import subprocess
++import sys
++from pathlib import Path
++
++
++def test_render_has_no_placeholders(rendered_dir: Path):
++    text = "\n".join(
++        path.read_text() for path in rendered_dir.rglob("*") if path.is_file()
++    )
++    forbidden = ("${{", "REPLACE_WITH", "CHANGEME", "<your-")
++    assert not any(marker in text for marker in forbidden), text
++
++
++def test_agent_keeps_required_controls(rendered_dir: Path):
++    text = (rendered_dir / "manifests/agent.yaml").read_text()
++    assert "agentic-platform.io/llm-guard-policy:" in text
++    assert 'inject-python: "true"' in text
++    assert "Operate read-only" in text
++
++
++def test_generated_contract_tests_pass(rendered_dir: Path):
++    """Page 236 prints `4 passed` for the generated repository's own contract tests."""
++    result = subprocess.run(
++        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_contract.py"],
++        cwd=rendered_dir, capture_output=True, text=True, timeout=60,
++    )
++    assert re.search(r"^4 passed in ", result.stdout, re.M), result.stdout + result.stderr
+diff --git a/tests/wait_for.py b/tests/wait_for.py
+new file mode 100644
+index 0000000..2915796
+--- /dev/null
++++ b/tests/wait_for.py
+@@ -0,0 +1,15 @@
++# ABOUTME: Bounded polling for controllers that are eventually consistent, as Chapter 9 prints it.
++# ABOUTME: Retries assertion failures only, and reports the last one when the deadline passes.
++import time
++
++
++def eventually(check, timeout=360, interval=5):
++    deadline = time.monotonic() + timeout
++    last_error = None
++    while time.monotonic() < deadline:
++        try:
++            return check()
++        except AssertionError as exc:
++            last_error = exc
++            time.sleep(interval)
++    raise AssertionError(f"timed out; last state: {last_error}")
+-- 
+2.47.3
+

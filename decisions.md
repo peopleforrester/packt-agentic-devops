@@ -323,12 +323,34 @@ The script removes the cluster whether the check passes or fails, and keeps the 
 
 ## Making the publisher's repository match the printed book (issue #65)
 
-Date: 2026-12-16
+Date: 2026-12-28
 
 Question: issue #65 lists eight places where the printed book and `PacktPublishing/Agentic-DevOps-with-Claude-Code` `main` (`1131e55`) disagree. Which of the eight become repository changes, and which stay in the errata?
 
-Answer: items 1, 3, 4 and 8 become repository changes, written as a series of patches in `publisher-patches/` (`book-print-*.patch`). They are patches because this host has no push access to the publisher and the issue requires a cluster run before any push. Item 1 moves the shared gateway listener to port 80 and drops the port from every caller. Item 3 moves the curl pin to 8.12.1, so the tree carries one curl version. The seed job's uid and gid move to 101 and 102 with it, read from the 8.12.1 image's `/etc/passwd` and `/etc/group` (8.11.0 had 100 and 101). Item 4 is the publisher half of #53. Item 8 renames the seed job's Secret to `gitea-token`. Items 5, 6 and 7 stay in the errata, because the printed steps run no repository script. No file in the repository installs Gitea before page 51's root Application, changes page 67's push target from GitHub to the in-cluster `cluster` remote or its path from `solution/` to `platform/`, or logs the reader's `argocd` CLI in to a server. Item 2 is still open: its helpers have to match the signatures in the printed Chapter 9 test code.
+Answer: items 1, 2, 3, 4 and 8 become repository changes, written as a series of five patches in `publisher-patches/` (`book-print-*.patch`). They are patches because runs do not push to the publisher and the issue requires a cluster run before any push.
 
-Decided by: hecaton's run on #65, under the issue's own instruction to change the repository where it can and answer the rest.
+- Item 1 moves the shared gateway listener to port 80 and drops the port from every caller.
+- Item 2 ships the four files and four fixtures page 235 names, checked against the printer PDF's pages 213 to 242. Six manifest and test defects made the printed tests impossible to pass, so the same patch fixes them. packt-b41697 recorded four Chapter 9 follow-ups on 2026-10-25 as an addition to this issue: three are among those six, and the fourth, the `pip` line in the skeleton's `tests/requirements.txt`, is fixed too.
+- Item 3 moves the curl pin to 8.12.1, so the tree carries one curl version. The seed job's uid and gid move to 101 and 102 with it, read from the 8.12.1 image's `/etc/passwd` and `/etc/group` (8.11.0 had 100 and 101).
+- Item 4 is the publisher half of #53.
+- Item 8 renames the seed job's Secret to `gitea-token`.
 
-What it changes: this repository's own `solution/` keeps its port 8080 gateway, its curl 8.11.0 pin and `gitea-scm-token`. The workshop it records was delivered on 23 July 2026, and the issue asks only for the publisher's repository to match the book.
+Items 5, 6 and 7 stay in the errata, because the printed steps run no repository script. No file in the repository installs Gitea before page 51's root Application, changes page 67's push target from GitHub to the in-cluster Gitea or its path from `solution/` to `platform/`, or logs the reader's `argocd` CLI in to a server.
+
+`tests/invoke_agent.sh` sends the A2A body and not the chat body page 238 prints, because the agent accepts only A2A and the same page says to pin the exact body in the repository. The page 238 errata row stays.
+
+Decided by: hecaton's runs on #65, under the issue's own instruction to change the repository where it can and answer the rest.
+
+What it changes: the publisher's tree once the series is pushed. This repository's own `solution/` keeps its port 8080 gateway, its curl 8.11.0 pin and `gitea-scm-token`. The workshop it records was delivered on 23 July 2026, and the issue asks only for the publisher's repository to match the book.
+
+## question 3887: the issue #65 comment waits until the patches are on staging
+
+Date: 2026-12-28
+
+Question: run 55122 asked for a comment on #65 that says which items are patched and which stay in the errata, and points readers at the patches in `publisher-patches/`. Should it be posted now?
+
+Answer: not until staging holds the patches. The comment cited commit b2274dc, which was not on GitHub, because run 55122 failed validation and nothing it committed had merged. Fix the `decisions.md` prose, get the patches onto staging, then escalate the comment again.
+
+Decided by: the coordinator under Michael's standing rules, not by Michael.
+
+What it changes: the run that carries the patches to staging escalates the comment in the same report, because the dispatcher opens an escalation only after that run's branch has merged. The comment names the files on staging and cites no commit id, since the merge can give the commits new ids.
