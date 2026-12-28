@@ -7,7 +7,7 @@
 **Outputs:**
 - Gateway API standard CRDs (v1.6.2) applied with server-side apply
 - kgateway (chart v2.4.4, app v2.4.4) installed from its OCI charts (kgateway-crds then kgateway) into kgateway-system
-- agentgateway (chart v1.5.0, app v1.5.0) installed from its own native OCI charts (agentgateway-crds then agentgateway) into agentgateway-system, with client-certificate mTLS, the prompt guardrail, and audit access logging configured at runtime
+- agentgateway (chart v1.5.0, app v1.5.0) installed from its own native OCI charts (agentgateway-crds then agentgateway) into the agentgateway namespace, with client-certificate mTLS, the prompt guardrail, and audit access logging configured at runtime
 - The AI-plane Kyverno policies defined in audit mode: require an LLM Guard policy reference on agents, image allowlist for AI namespaces, require OTel annotations, deny agent-namespace egress to LLM endpoints that bypass agentgateway
 
 **Test criteria (tests/test_phase_4_ai_gateway.py):**

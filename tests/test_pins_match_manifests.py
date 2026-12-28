@@ -73,6 +73,16 @@ PHASE_SPEC_IMAGE_TAGS = {"phase-6-model-serving.md": ["vllm"]}
 # Versions that date an upstream change, so they stay put when the pin moves.
 PHASE_SPEC_HISTORY = {"phase-3-portal.md": {"default since v1.49.0"}}
 VERSION = re.compile(r"v?\d+\.\d+\.\d+")
+# The component whose namespace each phase spec states, in the order the spec states them.
+PHASE_SPEC_NAMESPACES = {
+    "phase-0-preflight.md": ["argo-cd"],
+    "phase-4-ai-gateway.md": ["kgateway", "agentgateway"],
+    "phase-5-agent-runtime.md": ["kagent"],
+}
+# Reads "into the kagent namespace", "the `argocd` namespace" and "into kgateway-system".
+NAMESPACE = re.compile(
+    r"([a-z0-9-]+)`? namespace\b"
+    r"|\binto (?!the\b|your\b)`?([a-z0-9-]+)(?![a-z0-9-]|`? namespace\b)")
 
 
 def _components():
@@ -207,6 +217,22 @@ def test_every_versioned_phase_spec_is_checked():
     versioned = {f for f in os.listdir(folder)
                  if VERSION.search(_read(os.path.join("spec", "phases", f)))}
     assert versioned == set(PHASE_SPECS)
+
+
+@pytest.mark.parametrize("spec", sorted(os.listdir(os.path.join(REPO_ROOT, "spec", "phases"))))
+def test_phase_spec_names_the_pinned_namespaces(spec):
+    """The phase gate looks for a component's pods in its pinned namespace, so the spec names it.
+
+    A phase file missing from PHASE_SPEC_NAMESPACES is expected to state no namespace at all, so
+    one added to any file fails here until its component is listed.
+    """
+    text = _read(os.path.join("spec", "phases", spec))
+    stated = [before or after for before, after in NAMESPACE.findall(text)]
+    components = PHASE_SPEC_NAMESPACES.get(spec, [])
+    pinned = [_component(name)["namespace"] for name in components]
+    assert stated == pinned, (
+        f"{spec} states the namespaces {stated}, components.yaml gives {pinned} for {components}"
+    )
 
 
 def test_crd_charts_move_with_their_parent():
