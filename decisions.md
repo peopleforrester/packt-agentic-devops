@@ -423,3 +423,19 @@ Answer: three things.
 Decided by: hecaton's run on #93, from the custodian tier's account of the attempt.
 
 What it changes: `tests/test_gateway_trace_link_check.py` fails when the script waits for a name no manifest under `solution/platform` declares. The attempt did show half of the link on a live build. `gateway-audit-log` reported Accepted, a line in Loki from the demo agent's request carried `trace_id` as structured metadata, and Tempo returned the trace with that ID. The Grafana links in both directions are still unseen on a cluster.
+
+## External Secrets generates Grafana's admin password, and the trace-link check installs its own commit (issue #93)
+
+Date: 2026-12-29
+
+Question: the third attempt built the platform, and Grafana then refused the admin password in its own Secret. The Grafana chart keeps a generated password only by looking its Secret up in the cluster, and Argo CD renders charts without that lookup. Each render wrote another password and restarted Grafana. Where does the password come from instead, and how does the next attempt test the correction before it is on `main`?
+
+Answer:
+
+- `solution/platform/1-foundation/grafana-admin/` declares a `Password` generator and an `ExternalSecret` with `refreshPolicy: CreatedOnce`, and `grafana.admin.existingSecret` names the Secret they make. No credential is in Git. It is its own Application, so the metrics stack does not wait for the External Secrets CRDs. A seed Job was the alternative, and it would need an image and permission to write Secrets.
+- The Gitea seed job takes an optional commit. `scripts/provision/live-check/gateway-trace-link.sh` passes the commit it is checked out at and refuses to go on if Gitea was seeded from another. Student clusters pass none and still get current `main`.
+- The check waits for Grafana's rollout to finish before the browser opens.
+
+Decided by: hecaton's run on #93, from the custodian tier's account of the attempt.
+
+What it changes: two renders of kube-prometheus-stack 90.0.0 with these values are identical, where they differed before. The External Secrets v2.10.0 controller was run on 2026-12-29 against a local Kubernetes API server with this manifest. It wrote one 32-character password and kept it through a second apply and a metadata change. The API server added no field to either spec, so Argo CD has no drift to correct. Deleting the Secret makes another password, and Grafana has to be restarted to read it. None of this has run on a full cluster yet.

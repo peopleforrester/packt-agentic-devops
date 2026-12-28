@@ -74,7 +74,7 @@ def test_the_required_set_covers_the_custom_resources_the_repo_ships():
         "Gateway", "HTTPRoute", "GatewayClass", "ReferenceGrant",
         "AgentgatewayBackend", "AgentgatewayPolicy", "RemoteMCPServer",
         "ModelConfig", "Certificate", "Issuer", "ClusterIssuer",
-        "ClusterSecretStore", "SecretStore", "ExternalSecret",
+        "ClusterSecretStore", "SecretStore", "ExternalSecret", "Password",
         "StorageClass", "Instrumentation", "OpenTelemetryCollector",
         "ServiceMonitor", "PrometheusRule", "GrafanaDashboard",
         "Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding",

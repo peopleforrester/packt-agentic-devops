@@ -1,0 +1,57 @@
+# ABOUTME: The Secret grafana-admin, which the kube-prometheus-stack values name as Grafana's admin
+# ABOUTME: login. External Secrets generates the password on first sync and leaves it alone after that.
+#
+# The Grafana chart can generate the password itself, but it keeps one between renders only by looking
+# up the Secret in the cluster, and ArgoCD renders charts without that lookup. Each render then wrote
+# a different password and restarted Grafana, and the login stopped matching its Secret (seen on a
+# cluster on 2026-12-28).
+#
+# Every field the CRDs default is written out, so ArgoCD sees no difference to correct.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: grafana-admin
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: agentic-platform
+spec:
+  length: 32
+  digits: 8
+  # Letters and digits only, so the password survives a URL and a shell.
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+  encoding: raw
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: grafana-admin
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: agentic-platform
+spec:
+  # Delete the Secret to get another password, then restart Grafana, which reads it only at start.
+  refreshPolicy: CreatedOnce
+  refreshInterval: 0s
+  target:
+    name: grafana-admin
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    template:
+      engineVersion: v2
+      mergePolicy: Replace
+      metadata:
+        labels:
+          # Whoever needs the login finds the Secret by this label, as the chart's own Secret has it.
+          app.kubernetes.io/name: grafana
+          app.kubernetes.io/part-of: agentic-platform
+      data:
+        admin-user: admin
+        admin-password: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: grafana-admin

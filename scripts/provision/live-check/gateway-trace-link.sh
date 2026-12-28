@@ -15,7 +15,8 @@
 # cluster of that name exists or when an earlier run's state is still there.
 #
 # About 75 minutes and under $1.50 on one t3.2xlarge. The VPC, the node shape and the add-ons are
-# ../dev-cluster, and the platform manifests are GitHub main, which the Gitea seed job pulls.
+# ../dev-cluster. The platform manifests are this checkout's own commit, which the Gitea seed job
+# fetches from GitHub, so the commit has to be pushed but does not have to be on main.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -118,20 +119,20 @@ build_cluster() {
 }
 
 install_argocd() {
-    log "2/5 load balancer controller, gp3, Gitea seeded from GitHub main"
+    local commit seeded
+    commit="$(git -C "${REPO_ROOT}" rev-parse HEAD)"
+    log "2/5 load balancer controller, gp3, Gitea seeded from ${commit}"
     # shellcheck disable=SC2016 # expanded by the inner bash
-    helm_env EXPECT_CONTEXT="${NAME}" PREBUILD_PLATFORM=true bash -euo pipefail -c '
+    helm_env EXPECT_CONTEXT="${NAME}" PREBUILD_PLATFORM=true PLATFORM_COMMIT="${commit}" \
+        bash -euo pipefail -c '
         source "$1"
         bootstrap_lb_controller
         kubectl apply -f "$2/gp3-storageclass.yaml"
         bootstrap_gitea' _ "${VTT_APPLY}" "${BOOTSTRAP}" >"${WORK}/bootstrap.log" 2>&1 \
         || { tail -30 "${WORK}/bootstrap.log" >&2; die "the bootstrap failed"; }
-    # The seed job falls back to the manifests baked into its image when GitHub is out of reach. That
-    # copy may predate the trace link, so a check against it would prove nothing.
-    local seeded
-    seeded="$(kubectl_ -n gitea logs job/gitea-seed-platform | grep -o 'refreshed to .*')" \
-        || die "Gitea was not seeded from GitHub main"
-    log "    platform manifests: GitHub main, ${seeded}"
+    # A check against any other manifests would answer for a commit nobody asked about.
+    seeded="$(kubectl_ -n gitea logs job/gitea-seed-platform | sed -n 's/^ *seeding commit //p')"
+    [[ "${seeded}" == "${commit}" ]] || die "Gitea was seeded from '${seeded}', not from ${commit}"
 
     local chart_version
     chart_version="$(python3 -c '
@@ -181,10 +182,12 @@ wait_for_apps() {
 install_platform() {
     log "4/5 foundation plane, then the AI plane (only what the link needs is waited for)"
     kubectl_ apply -n argocd -f "${BOOTSTRAP}/root-app.yaml" >&2
-    wait_for_apps 40 cert-manager kube-prometheus-stack loki tempo opentelemetry-collector
+    wait_for_apps 40 cert-manager grafana-admin kube-prometheus-stack loki tempo opentelemetry-collector
     kubectl_ apply -n argocd -f "${BOOTSTRAP}/ai-plane-app.yaml" >&2
     wait_for_apps 40 gateway-api-crds agentgateway-crds agentgateway agentgateway-runtime
     kubectl_ -n agentgateway rollout status deploy/agentgateway-proxy --timeout=5m >&2
+    # The probe logs in with the Secret as it is now, so the pod that answers must have started from it.
+    kubectl_ -n observability rollout status deploy/kube-prometheus-stack-grafana --timeout=10m >&2
 }
 
 show_platform() {

@@ -5,7 +5,9 @@
 # real cluster at least once, and at fleet scale each one would repeat across 250 clusters.
 import os
 import re
+import subprocess
 
+import pytest
 import yaml
 
 from conftest import REPO_ROOT
@@ -205,3 +207,82 @@ def test_no_manifest_pins_a_workshop_repo_to_github():
             if re.search(r"repoURL:\s*\S*github\.com[/:]peopleforrester/packt-agentic-devops", text):
                 offenders.append(os.path.relpath(path, REPO_ROOT))
     assert not offenders, f"these Applications still source from GitHub: {offenders}"
+
+
+# --- What the seed job pushes to Gitea ---------------------------------------------------------
+
+SEED_JOB = os.path.join(VTT_DIR, "gitea", "seed-platform-job.yaml")
+
+
+def _git(*args, cwd):
+    identity = ["-c", "user.name=test", "-c", "user.email=test@platform.local"]
+    done = subprocess.run(["git", *identity, *args], cwd=cwd, capture_output=True, text=True, check=True)
+    return done.stdout.strip()
+
+
+@pytest.fixture
+def seed(tmp_path):
+    """Runs the job's own script against a local upstream and a local Gitea repository.
+
+    Only the paths the image fixes and the Gitea API are redirected; git is real.
+    """
+    upstream, workshop, gitea = tmp_path / "upstream", tmp_path / "workshop", tmp_path / "gitea.git"
+    lbc = upstream / "solution/platform/1-foundation/aws-load-balancer-controller"
+    lbc.mkdir(parents=True)
+    (lbc / "application.yaml").write_text("a: REPLACE_WITH_CLUSTER_NAME\nb: REPLACE_WITH_VPC_ID\n")
+    _git("init", "-q", "-b", "main", cwd=upstream)
+    commits = {}
+    for name in ("baked", "main", "staging"):
+        if name == "staging":
+            _git("switch", "-q", "-c", "staging", cwd=upstream)
+        (upstream / "marker").write_text(name)
+        _git("add", "-A", cwd=upstream)
+        _git("commit", "-q", "-m", name, cwd=upstream)
+        commits[name] = _git("rev-parse", "HEAD", cwd=upstream)
+        if name == "baked":
+            _git("clone", "-q", "--depth", "1", "--branch", "main", f"file://{upstream}", str(workshop), cwd=tmp_path)
+    _git("init", "-q", "--bare", "-b", "main", str(gitea), cwd=tmp_path)
+
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "curl").write_text("#!/bin/sh\nexit 0\n")
+    (tmp_path / "bin" / "curl").chmod(0o755)
+    (container,) = yaml.safe_load(_read(SEED_JOB))["spec"]["template"]["spec"]["containers"]
+    (script,) = container["args"]
+    script = script.replace("/home/student/workshop", str(workshop)).replace("/tmp/seed", str(tmp_path / "seed"))
+    env = {
+        **os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "HOME": str(tmp_path),
+        "GITEA": "http://gitea", "ADMIN_USER": "u", "ADMIN_PASS": "p", "ORG": "platform",
+        "REPO": "packt-agentic-devops", "CLUSTER_NAME": "c", "VPC_ID": "v",
+        "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.file://{gitea}.insteadOf",
+        "GIT_CONFIG_VALUE_0": "http://u:p@gitea-http.gitea.svc:3000/platform/packt-agentic-devops.git",
+    }
+
+    def run(commit=""):
+        done = subprocess.run([*container["command"], script], env={**env, "PLATFORM_COMMIT": commit},
+                              capture_output=True, text=True, timeout=60)
+        pushed = subprocess.run(["git", "show", "main:marker"], cwd=gitea, capture_output=True, text=True)
+        return done, pushed.stdout
+
+    return run, commits
+
+
+def test_the_seed_job_pushes_current_main_by_default(seed):
+    run, commits = seed
+    done, pushed = run()
+    assert done.returncode == 0, done.stderr
+    assert pushed == "main"
+
+
+def test_the_seed_job_pushes_the_commit_it_is_given(seed):
+    run, commits = seed
+    done, pushed = run(commits["staging"])
+    assert done.returncode == 0, done.stderr
+    assert pushed == "staging"
+    assert f"seeding commit {commits['staging']}" in done.stdout
+
+
+def test_the_seed_job_pushes_nothing_when_the_commit_cannot_be_fetched(seed):
+    run, _ = seed
+    done, pushed = run("0" * 40)
+    assert done.returncode != 0
+    assert pushed == ""

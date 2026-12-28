@@ -59,6 +59,11 @@ spec:
             - name: PREBUILD_PLATFORM
               valueFrom:
                 configMapKeyRef: { name: platform-cluster-facts, key: prebuild_platform, optional: true }
+            # A commit to seed instead of current main. ../../live-check sets it, so its check runs
+            # against the manifests it was checked out with. Student clusters leave it unset.
+            - name: PLATFORM_COMMIT
+              valueFrom:
+                configMapKeyRef: { name: platform-cluster-facts, key: platform_commit, optional: true }
           command: ["/bin/bash", "-c"]
           args:
             - |
@@ -84,10 +89,18 @@ spec:
               # Refresh the baked copy so we seed current main, not the image-build snapshot. One fetch
               # per cluster at provisioning, not a reconcile loop, so it costs GitHub nothing at scale.
               # Best-effort: if egress is blocked, the baked copy is still a valid manifest set.
-              echo "refreshing the baked repo (best-effort)"
-              git -C /home/student/workshop pull --ff-only --quiet 2>/dev/null \
-                && echo "  refreshed to $(git -C /home/student/workshop rev-parse --short HEAD)" \
-                || echo "  pull unavailable; seeding the image-baked copy"
+              # A named commit is not best-effort: seeding anything else would answer for the wrong one.
+              if [[ -n "${PLATFORM_COMMIT:-}" ]]; then
+                echo "fetching commit ${PLATFORM_COMMIT}"
+                git -C /home/student/workshop fetch --depth 1 --quiet origin "${PLATFORM_COMMIT}"
+                git -C /home/student/workshop checkout --force --detach --quiet FETCH_HEAD
+                echo "  seeding commit $(git -C /home/student/workshop rev-parse HEAD)"
+              else
+                echo "refreshing the baked repo (best-effort)"
+                git -C /home/student/workshop pull --ff-only --quiet 2>/dev/null \
+                  && echo "  refreshed to $(git -C /home/student/workshop rev-parse --short HEAD)" \
+                  || echo "  pull unavailable; seeding the image-baked copy"
+              fi
 
               echo "building a clean tree from the manifests"
               rm -rf /tmp/seed && mkdir -p /tmp/seed
