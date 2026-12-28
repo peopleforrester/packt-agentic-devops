@@ -252,14 +252,14 @@ What it changes: `publisher-patches/prompt-library-and-errata.patch` carries the
 
 Date: 2026-12-28
 
-Question: the fleet ruling of 2026-12-05 makes rootless Podman the one container tool and GHCR the only registry. The web-terminal, vLLM and router images were built on Docker Hub bases (`debian:bookworm-slim`, `vllm/vllm-openai-cpu`, `caddy:2-alpine`). Which registry path supplies each base?
+Question: the fleet ruling of 2026-12-05 makes rootless Podman the one container tool and GHCR the only registry. The web-terminal, vLLM and router images were built on Docker Hub bases (`debian:bookworm-slim`, `vllm/vllm-openai-cpu`, `caddy:2-alpine`), and the web-terminal pod pulled its nginx sidecar from there too. Which registry path supplies each image?
 
 Answer: a GHCR mirror of each one. `scripts/mirror-images.sh` copies them with `crane copy`, which keeps the digest.
 
 - vLLM was already mirrored at `ghcr.io/peopleforrester/vllm-openai-cpu:v0.23.0-x86_64` with the pinned digest, so `components.yaml` and `versions.lock.md` name that reference.
-- Debian and Caddy are tags of the public `packt-agentic-devops` package. GHCR creates a separate package private, and the workflow's `GITHUB_TOKEN` and Railway's builder could not pull it without a visibility change.
+- Debian, Caddy and the nginx sidecar are tags of the public `packt-agentic-devops` package. GHCR creates a separate package private, and the workflow's `GITHUB_TOKEN` and Railway's builder could not pull it without a visibility change.
 - The router stays at the mirrored Caddy build until the mirror runs again.
 
 Decided by: hecaton's runs on #80, under the issue's GHCR-only criterion.
 
-What it changes: `build-web-terminal.yml` and `images/vllm-qwen3/build-and-push.sh` build and push with Podman after checking that it runs rootless. The Debian and Caddy tags did not exist on 2026-12-28. Until the mirror copies them, the web-terminal build and `railway up` fail at `FROM`. `tests/test_podman_only.py` holds the rules.
+What it changes: `build-web-terminal.yml` and `images/vllm-qwen3/build-and-push.sh` build and push with Podman after checking that it runs rootless. The Debian, Caddy and nginx tags did not exist on 2026-12-28. Until the mirror copies them, the web-terminal build and `railway up` fail at `FROM`, and a web-terminal pod cannot pull its sidecar. `tests/test_podman_only.py` holds the rules.

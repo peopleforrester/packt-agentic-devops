@@ -177,3 +177,29 @@ def test_every_mirrored_base_is_one_the_mirror_script_copies():
                     f"{os.path.relpath(path, REPO_ROOT)} builds FROM {base}, which "
                     "scripts/mirror-images.sh never copies to GHCR"
                 )
+
+
+def _provisioned_images():
+    """(file, image) for each container a manifest under scripts/ or solution/ deploys. The Kyverno
+    fixtures are left out: they name bad images on purpose and admission denies them before a pull."""
+    for path in _repo_files(".yaml", ".yml"):
+        where = os.path.relpath(path, REPO_ROOT)
+        if where.startswith(("scripts" + os.sep, "solution" + os.sep)) and "fixtures" not in where:
+            for image in re.findall(r"^\s*(?:- )?image:\s*[\"']?([^\s\"'#]+:[^\s\"'#]+)[\"']?\s*(?:#.*)?$",
+                                    _read(path), re.M):
+                yield where, image
+
+
+def test_every_container_a_manifest_deploys_comes_from_ghcr():
+    images = list(_provisioned_images())
+    assert any(where.endswith("web-terminal.yaml") for where, _ in images)
+    offenders = [f"{where}: {image}" for where, image in images if not image.startswith("ghcr.io/")]
+    assert not offenders, "mirror these with scripts/mirror-images.sh:\n" + "\n".join(offenders)
+
+
+def test_the_web_terminal_sidecar_is_one_the_mirror_script_copies():
+    images = {image for where, image in _provisioned_images() if where.endswith("web-terminal.yaml")}
+    sidecars = {i for i in images if "nginx" in i}
+    assert sidecars, "the web-terminal pod runs an nginx sidecar"
+    for image in sidecars:
+        assert image.removeprefix("ghcr.io/peopleforrester/") in _mirror_destinations(), image
