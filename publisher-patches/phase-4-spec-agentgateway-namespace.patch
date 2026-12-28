@@ -1,0 +1,82 @@
+From 0748b1ed6b80e05e094052cdd65f3e10f399bff0 Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Mon, 28 Dec 2026 00:49:15 -0500
+Subject: [PATCH] Name the agentgateway namespace the platform uses in the
+ Phase 4 spec
+
+The spec installed agentgateway into agentgateway-system. components.yaml,
+the Applications and the Phase 4 gate all use agentgateway, so a build that
+followed the spec failed its own gate.
+
+A cluster-free test reads the namespaces every phase spec states and
+compares them with components.yaml.
+---
+ spec/phases/phase-4-ai-gateway.md   |  2 +-
+ tests/test_phase_spec_namespaces.py | 42 +++++++++++++++++++++++++++++
+ 2 files changed, 43 insertions(+), 1 deletion(-)
+ create mode 100644 tests/test_phase_spec_namespaces.py
+
+diff --git a/spec/phases/phase-4-ai-gateway.md b/spec/phases/phase-4-ai-gateway.md
+index ddaf70c..314e62b 100644
+--- a/spec/phases/phase-4-ai-gateway.md
++++ b/spec/phases/phase-4-ai-gateway.md
+@@ -7,7 +7,7 @@
+ **Outputs:**
+ - Gateway API standard CRDs (v1.5.1) applied with server-side apply
+ - kgateway (v2.3.4) installed from its OCI charts (kgateway-crds then kgateway) into kgateway-system
+-- agentgateway (v1.3.0) installed from its own native OCI charts (agentgateway-crds then agentgateway) into agentgateway-system, with client-certificate mTLS, the prompt guardrail, and audit access logging configured at runtime
++- agentgateway (v1.3.0) installed from its own native OCI charts (agentgateway-crds then agentgateway) into the agentgateway namespace, with client-certificate mTLS, the prompt guardrail, and audit access logging configured at runtime
+ - The AI-plane Kyverno policies defined in audit mode: require an LLM Guard policy reference on agents, image allowlist for AI namespaces, require OTel annotations, deny agent-namespace egress to LLM endpoints that bypass agentgateway
+ 
+ **Test criteria (tests/test_phase_4_ai_gateway.py):**
+diff --git a/tests/test_phase_spec_namespaces.py b/tests/test_phase_spec_namespaces.py
+new file mode 100644
+index 0000000..0907ff3
+--- /dev/null
++++ b/tests/test_phase_spec_namespaces.py
+@@ -0,0 +1,42 @@
++# ABOUTME: Fails when a phase spec installs a component into a namespace components.yaml does not give it.
++# ABOUTME: An agent follows the spec, and the phase gate looks for pods in the pinned namespace.
++import os
++import re
++
++import pytest
++import yaml
++
++from conftest import REPO_ROOT
++
++PHASES = os.path.join(REPO_ROOT, "spec", "phases")
++
++# The component whose namespace each phase spec states, in the order the spec states them.
++STATED = {
++    "phase-0-preflight.md": ["argo-cd"],
++    "phase-4-ai-gateway.md": ["kgateway", "agentgateway"],
++    "phase-5-agent-runtime.md": ["kagent"],
++}
++
++# Reads "into the kagent namespace", "the `argocd` namespace" and "into kgateway-system".
++NAMESPACE = re.compile(
++    r"([a-z0-9-]+)`? namespace\b"
++    r"|\binto (?!the\b|your\b)`?([a-z0-9-]+)(?![a-z0-9-]|`? namespace\b)")
++
++
++def _pinned_namespaces():
++    with open(os.path.join(REPO_ROOT, "components.yaml")) as handle:
++        return {c["name"]: c.get("namespace") for c in yaml.safe_load(handle)["components"]}
++
++
++@pytest.mark.parametrize("spec", sorted(os.listdir(PHASES)))
++def test_phase_spec_names_the_pinned_namespaces(spec):
++    """A phase file missing from STATED is expected to state no namespace, so one added to any
++    file fails here until its component is listed."""
++    with open(os.path.join(PHASES, spec)) as handle:
++        stated = [before or after for before, after in NAMESPACE.findall(handle.read())]
++    components = STATED.get(spec, [])
++    namespaces = _pinned_namespaces()
++    pinned = [namespaces[name] for name in components]
++    assert stated == pinned, (
++        f"{spec} states the namespaces {stated}, components.yaml gives {pinned} for {components}"
++    )
+-- 
+2.47.3
+
