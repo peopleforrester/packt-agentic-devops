@@ -263,3 +263,18 @@ Answer: a GHCR mirror of each one. `scripts/mirror-images.sh` copies them with `
 Decided by: hecaton's runs on #80, under the issue's GHCR-only criterion.
 
 What it changes: `build-web-terminal.yml` and `images/vllm-qwen3/build-and-push.sh` build and push with Podman after checking that it runs rootless. The Debian, Caddy and nginx tags did not exist on 2026-12-28. Until the mirror copies them, the web-terminal build and `railway up` fail at `FROM`, and a web-terminal pod cannot pull its sidecar. `tests/test_podman_only.py` holds the rules.
+
+## The GHCR-only test runs each command against a recorder (issue #113)
+
+Date: 2026-12-27
+
+Question: the test for "any image is pulled from or pushed to ghcr.io only" has to run each command, and the light Test command has no cluster and no registry login. What stands in for them?
+
+Answer: a recorder placed first on `PATH` as `kubectl`, `podman` and `crane`. It logs the arguments each command passes and answers just enough for the command to reach its next image. The scripts, the workflow steps and the phase gates themselves run unchanged.
+
+- A `kubectl --dry-run` is exempt, because it pulls nothing. The smoke test sends a bare `nginx` pod that admission must deny.
+- The source side of `crane copy` in `scripts/mirror-images.sh` is exempt, because that script is how an image reaches GHCR.
+
+Decided by: hecaton's run on #113.
+
+What it changes: `tests/test_image_registries.py` covers the smoke test, the phase gates, the vLLM build, the web-terminal workflow and the mirror. The in-cluster curl pods of the smoke test and the phase gates pull `ghcr.io/peopleforrester/curl:8.11.0`, which answered an anonymous pull request on 2026-12-27 with the digest in `images.lock`.

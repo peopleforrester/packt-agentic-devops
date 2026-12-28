@@ -34,7 +34,7 @@ guard_context() {
 # Run a one-shot curl inside the cluster and echo "<http_code>\n<body>".
 incluster_curl() {
     local url="$1"; shift
-    kc run smoke-curl-"$RANDOM" --rm -i --restart=Never --image=curlimages/curl:8.11.0 \
+    kc run smoke-curl-"$RANDOM" --rm -i --restart=Never --image=ghcr.io/peopleforrester/curl:8.11.0 \
         --command -- curl -sS -m 20 -o - -w '\n%{http_code}\n' "$@" "${url}" 2>/dev/null
 }
 

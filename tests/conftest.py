@@ -117,7 +117,7 @@ def incluster_curl(url, *curl_args, ns="default", timeout=120):
     # the body. It is not about curl reading stdin; curl reads none.
     res = kubectl(
         "run", pod, "-n", ns, "--rm", "-i", "--restart=Never",
-        "--image=curlimages/curl:8.11.0", "--command", "--",
+        "--image=ghcr.io/peopleforrester/curl:8.11.0", "--command", "--",
         "curl", "-sS", "-m", "30", "-w", "\\n%{http_code}", *curl_args, url,
         check=False, timeout=timeout,
     )
