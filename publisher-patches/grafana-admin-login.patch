@@ -132,8 +132,7 @@ diff --git a/solution/platform/1-foundation/kube-prometheus-stack/application.ya
 index a40f3da..59c1365 100644
 --- a/solution/platform/1-foundation/kube-prometheus-stack/application.yaml
 +++ b/solution/platform/1-foundation/kube-prometheus-stack/application.yaml
-@@ -51,6 +51,10 @@ spec:
-                       storage: 2Gi
+@@ -52,4 +52,8 @@ spec:
          grafana:
            enabled: true
 +          # The Secret ../grafana-admin creates once. Without it the chart generates a password on
@@ -142,7 +141,6 @@ index a40f3da..59c1365 100644
 +            existingSecret: grafana-admin
            # The stack provisions Prometheus and Alertmanager as datasources but not Loki or
            # Tempo, so logs and traces are invisible in Grafana and the phase-2 datasource
-           # check fails. Wire both to their in-cluster Services: the Loki gateway (port 80)
 diff --git a/spec/phases/phase-2-observability.md b/spec/phases/phase-2-observability.md
 index b3f6807..06facfb 100644
 --- a/spec/phases/phase-2-observability.md

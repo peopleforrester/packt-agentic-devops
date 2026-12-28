@@ -508,3 +508,15 @@ Answer: 60 seconds, the same as the patch. Argo CD v3.5.2, the version pinned he
 Decided by: hecaton's run on #134.
 
 What it changes: `tests/test_applicationset_polling.py` reads the target from `spec/phases/phase-7-self-service.md` and fails if the interval is unset or more than a quarter of it. The patch series is unchanged and still gives tree `f5309dd4ae5842488ce50063162347a7d3c1b101`. No cluster has run this manifest with the interval set.
+
+## The Grafana patch has two lines of context in one hunk, so it applies to the publisher's main alone (issue #136)
+
+Date: 2026-12-28
+
+Question: `publisher-patches/README.md` said `grafana-admin-login.patch` also applies to the publisher's `main` at `1131e55` alone. In a fresh clone it did not. The values hunk had the Alertmanager claim from `book-print-alertmanager-gp3-volume.patch` in its context, and `git am -3` could not rebuild that file's earlier version. It works only in a clone that has already applied the series. Does the claim go, or does the patch change?
+
+Answer: the patch changes. That hunk now has two lines of context on each side, which are the same in both trees. No added or removed line changed, so the series still gives tree `f5309dd4ae5842488ce50063162347a7d3c1b101`, the one the cluster run is pinned to.
+
+Decided by: hecaton's run on #136.
+
+What it changes: the login fix can be pushed to the publisher before the rest of the series. A patch regenerated with plain `git format-patch` gets three lines of context back and has to be trimmed again. Every other patch the README says applies to `1131e55` alone was tried in a fresh clone the same day, and each one did.
