@@ -468,3 +468,19 @@ Answer: EKS 21.23.0 with the lock unchanged. It is the last release that accepts
 Decided by: hecaton's run on #124, from the two options the issue names.
 
 What it changes: from a fresh clone, `terraform init` and `terraform validate` succeed in both roots and leave the lock files as committed. No plan or apply has run with these versions. `dev-cluster` stays on EKS 21.24.2 and provider 6.55.0, so the throwaway cluster and the student clusters differ by one minor release of the EKS module. `tests/test_fleet_contract.py` fails on a version range in either root, and `versions.lock.md` lists the EKS module versions in use.
+
+## Two more patches join the publisher series before its first cluster run (issue #128)
+
+Date: 2026-12-28
+
+Question: the run on #127 found two defects in the patched publisher tree that would probably fail the cluster run, and filed them as #133 and #134. Does the first cluster run wait for them, and what about the load balancer controller's certificate, which also changes on every render?
+
+Answer: both fixes join the series now, as `grafana-admin-login.patch` and `applicationset-poll-interval.patch`, because a run costs hours and any patch changed after a pass needs another run. The certificate stays as it is for this run and is filed as a follow-up.
+
+- The Grafana fix is this repository's own from #93. It adds a foundation Application, `grafana-admin`. Page text in Chapter 3 calls its list of Applications a representative excerpt that may evolve, so the printed page still holds.
+- The ApplicationSet polls every 60 seconds. Argo CD v3.4.4's default for an SCM generator is 30 minutes (`DefaultSCMProviderRequeueAfter`), and the printed `eventually` waits 360 seconds.
+- The publisher's load balancer controller chart, 3.4.0, writes another webhook certificate on each render. The 2026-11-15 cluster run passed phase 1, its check for OutOfSync Applications included, with that chart. Moving the certificate to cert-manager changes how the controller starts, and nothing has shown that it is needed.
+
+Decided by: hecaton's run on #128.
+
+What it changes: the series is thirteen patches and gives tree `f5309dd4ae5842488ce50063162347a7d3c1b101`, where eleven gave `657219183083b2707783802f6f6fa75d83268bf4`. No cluster has run it yet.

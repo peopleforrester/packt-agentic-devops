@@ -1,0 +1,244 @@
+From 45813c2ba955172f7a86cc840b6b14dfadac814c Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Mon, 28 Dec 2026 18:32:01 -0500
+Subject: [PATCH] Generate Grafana's admin password once, outside the chart
+
+The Grafana chart keeps a generated password only by looking up its
+Secret in the cluster, and Argo CD renders charts without that lookup.
+Every render wrote another password and restarted Grafana, so the login
+in the Secret stopped matching the running pod. External Secrets now
+generates the password once into the Secret grafana-admin, and the
+kube-prometheus-stack values name it. No credential is in Git.
+---
+ .../grafana-admin/application.yaml            | 38 +++++++++++
+ .../grafana-admin/manifests/admin-login.yaml  | 57 ++++++++++++++++
+ .../kube-prometheus-stack/application.yaml    |  4 ++
+ spec/phases/phase-2-observability.md          |  1 +
+ tests/test_argocd_health_checks.py            |  2 +-
+ tests/test_grafana_admin_login.py             | 65 +++++++++++++++++++
+ 6 files changed, 166 insertions(+), 1 deletion(-)
+ create mode 100644 solution/platform/1-foundation/grafana-admin/application.yaml
+ create mode 100644 solution/platform/1-foundation/grafana-admin/manifests/admin-login.yaml
+ create mode 100644 tests/test_grafana_admin_login.py
+
+diff --git a/solution/platform/1-foundation/grafana-admin/application.yaml b/solution/platform/1-foundation/grafana-admin/application.yaml
+new file mode 100644
+index 0000000..aa0fb9c
+--- /dev/null
++++ b/solution/platform/1-foundation/grafana-admin/application.yaml
+@@ -0,0 +1,38 @@
++# ABOUTME: Argo CD Application for Grafana's admin login: a password External Secrets generates once,
++# ABOUTME: in the cluster, so no credential is in Git and the login never changes under Grafana.
++#
++# Separate from kube-prometheus-stack so that chart does not wait for the External Secrets CRDs. The
++# retry covers the time External Secrets takes to come up, and Grafana's pod waits for the Secret.
++apiVersion: argoproj.io/v1alpha1
++kind: Application
++metadata:
++  name: grafana-admin
++  namespace: argocd
++  annotations:
++    argocd.argoproj.io/sync-wave: "2"
++  finalizers:
++    - resources-finalizer.argocd.argoproj.io
++spec:
++  project: default
++  source:
++    repoURL: http://gitea-http.gitea.svc:3000/platform/packt-agentic-devops.git
++    targetRevision: main
++    path: platform/1-foundation/grafana-admin/manifests
++    directory:
++      recurse: true
++  destination:
++    server: https://kubernetes.default.svc
++    namespace: observability
++  syncPolicy:
++    automated:
++      prune: true
++      selfHeal: true
++    retry:
++      limit: 5
++      backoff:
++        duration: 10s
++        factor: 2
++        maxDuration: 3m
++    syncOptions:
++      - CreateNamespace=true
++      - ServerSideApply=true
+diff --git a/solution/platform/1-foundation/grafana-admin/manifests/admin-login.yaml b/solution/platform/1-foundation/grafana-admin/manifests/admin-login.yaml
+new file mode 100644
+index 0000000..20e83d9
+--- /dev/null
++++ b/solution/platform/1-foundation/grafana-admin/manifests/admin-login.yaml
+@@ -0,0 +1,57 @@
++# ABOUTME: The Secret grafana-admin, which the kube-prometheus-stack values name as Grafana's admin
++# ABOUTME: login. External Secrets generates the password on first sync and leaves it alone after that.
++#
++# The Grafana chart can generate the password itself, but it keeps one between renders only by looking
++# up the Secret in the cluster, and Argo CD renders charts without that lookup. Each render then wrote
++# a different password and restarted Grafana, and the login stopped matching its Secret (seen on a
++# cluster on 2026-12-28).
++#
++# Every field the CRDs default is written out, so Argo CD sees no difference to correct.
++apiVersion: generators.external-secrets.io/v1alpha1
++kind: Password
++metadata:
++  name: grafana-admin
++  namespace: observability
++  labels:
++    app.kubernetes.io/part-of: agentic-platform
++spec:
++  length: 32
++  digits: 8
++  # Letters and digits only, so the password survives a URL and a shell.
++  symbols: 0
++  noUpper: false
++  allowRepeat: true
++  encoding: raw
++---
++apiVersion: external-secrets.io/v1
++kind: ExternalSecret
++metadata:
++  name: grafana-admin
++  namespace: observability
++  labels:
++    app.kubernetes.io/part-of: agentic-platform
++spec:
++  # Delete the Secret to get another password, then restart Grafana, which reads it only at start.
++  refreshPolicy: CreatedOnce
++  refreshInterval: 0s
++  target:
++    name: grafana-admin
++    creationPolicy: Owner
++    deletionPolicy: Retain
++    template:
++      engineVersion: v2
++      mergePolicy: Replace
++      metadata:
++        labels:
++          # Whoever needs the login finds the Secret by this label, as the chart's own Secret has it.
++          app.kubernetes.io/name: grafana
++          app.kubernetes.io/part-of: agentic-platform
++      data:
++        admin-user: admin
++        admin-password: "{{ .password }}"
++  dataFrom:
++    - sourceRef:
++        generatorRef:
++          apiVersion: generators.external-secrets.io/v1alpha1
++          kind: Password
++          name: grafana-admin
+diff --git a/solution/platform/1-foundation/kube-prometheus-stack/application.yaml b/solution/platform/1-foundation/kube-prometheus-stack/application.yaml
+index a40f3da..59c1365 100644
+--- a/solution/platform/1-foundation/kube-prometheus-stack/application.yaml
++++ b/solution/platform/1-foundation/kube-prometheus-stack/application.yaml
+@@ -51,6 +51,10 @@ spec:
+                       storage: 2Gi
+         grafana:
+           enabled: true
++          # The Secret ../grafana-admin creates once. Without it the chart generates a password on
++          # every render, and Argo CD rewrites the login and restarts Grafana again and again.
++          admin:
++            existingSecret: grafana-admin
+           # The stack provisions Prometheus and Alertmanager as datasources but not Loki or
+           # Tempo, so logs and traces are invisible in Grafana and the phase-2 datasource
+           # check fails. Wire both to their in-cluster Services: the Loki gateway (port 80)
+diff --git a/spec/phases/phase-2-observability.md b/spec/phases/phase-2-observability.md
+index b3f6807..06facfb 100644
+--- a/spec/phases/phase-2-observability.md
++++ b/spec/phases/phase-2-observability.md
+@@ -23,6 +23,7 @@
+ - Use the grafana-community Helm repo for Loki and Tempo; the old grafana repo charts are frozen for Enterprise.
+ - Apply kube-prometheus-stack operator CRDs server-side before the release; Helm does not upgrade these CRDs and they exceed the client-side annotation limit.
+ - Disable the kubeScheduler, kubeControllerManager, and kubeEtcd scrape targets; the EKS control plane is managed and not scrapable.
++- Give Grafana's admin login its own Secret, generated once by External Secrets (`grafana-admin`), and name it in `grafana.admin.existingSecret`. Left to itself the chart generates a password on every Argo CD render, which rewrites the login and restarts Grafana.
+ - The OpenTelemetry Collector chart has no default mode or image repository; set both explicitly. OpenTelemetry is CNCF Graduated (May 2026).
+ - Loki monolithic for the demo; Simple Scalable is deprecated. Object storage (S3), not the bundled MinIO.
+ 
+diff --git a/tests/test_argocd_health_checks.py b/tests/test_argocd_health_checks.py
+index a333048..5fed753 100644
+--- a/tests/test_argocd_health_checks.py
++++ b/tests/test_argocd_health_checks.py
+@@ -76,7 +76,7 @@ def test_the_required_set_covers_the_custom_resources_the_repo_ships():
+         "Gateway", "HTTPRoute", "GatewayClass", "ReferenceGrant",
+         "AgentgatewayBackend", "AgentgatewayPolicy", "RemoteMCPServer",
+         "ModelConfig", "Certificate", "Issuer", "ClusterIssuer",
+-        "ClusterSecretStore", "SecretStore", "ExternalSecret",
++        "ClusterSecretStore", "SecretStore", "ExternalSecret", "Password",
+         "StorageClass", "Instrumentation", "OpenTelemetryCollector",
+         "ServiceMonitor", "PrometheusRule", "GrafanaDashboard",
+         "Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding",
+diff --git a/tests/test_grafana_admin_login.py b/tests/test_grafana_admin_login.py
+new file mode 100644
+index 0000000..638f106
+--- /dev/null
++++ b/tests/test_grafana_admin_login.py
+@@ -0,0 +1,65 @@
++# ABOUTME: Asserts Grafana's admin password is generated once in the cluster, never by the chart on each
++# ABOUTME: render, and that everything reading the login finds the Secret that holds it.
++#
++# Left to itself the chart generates a password on every Argo CD render. The Secret is rewritten and
++# Grafana restarts again and again, and the login in the Secret stops being the one the pod started
++# with. kube-prometheus-stack still reports Healthy between restarts.
++import glob
++import os
++
++import yaml
++
++from conftest import REPO_ROOT
++
++FOUNDATION = os.path.join(REPO_ROOT, "solution", "platform", "1-foundation")
++# Finds the login by this label and reads it from this key.
++PHASE_2_GATE = os.path.join(REPO_ROOT, "tests", "test_phase_2_observability.py")
++LABEL, KEY = "app.kubernetes.io/name", "admin-password"
++
++
++def _load(*parts):
++    with open(os.path.join(FOUNDATION, *parts), encoding="utf-8") as f:
++        return [doc for doc in yaml.safe_load_all(f) if doc]
++
++
++def _login():
++    docs = {}
++    for path in glob.glob(os.path.join(FOUNDATION, "grafana-admin", "manifests", "*.yaml")):
++        docs.update({doc["kind"]: doc for doc in _load(path)})
++    return docs["Password"], docs["ExternalSecret"]
++
++
++def test_grafana_reads_a_secret_the_chart_does_not_generate():
++    (stack,) = _load("kube-prometheus-stack", "application.yaml")
++    grafana = stack["spec"]["source"]["helm"]["valuesObject"]["grafana"]
++    _, secret = _login()
++    assert (grafana.get("admin") or {}).get("existingSecret") == secret["spec"]["target"]["name"], (
++        "without admin.existingSecret the chart writes a different password on every Argo CD render"
++    )
++    assert secret["metadata"]["namespace"] == stack["spec"]["destination"]["namespace"]
++
++
++def test_the_password_is_generated_once():
++    password, secret = _login()
++    assert secret["spec"]["refreshPolicy"] == "CreatedOnce", (
++        "any other policy generates another password when the ExternalSecret refreshes or changes"
++    )
++    (source,) = secret["spec"]["dataFrom"]
++    ref = source["sourceRef"]["generatorRef"]
++    assert (ref["kind"], ref["name"]) == (password["kind"], password["metadata"]["name"])
++    assert password["metadata"]["namespace"] == secret["metadata"]["namespace"]
++
++
++def test_no_password_is_written_in_the_manifest():
++    _, secret = _login()
++    assert secret["spec"]["target"]["template"]["data"] == {
++        "admin-user": "admin", KEY: "{{ .password }}",
++    }
++
++
++def test_the_phase_2_gate_finds_this_secret():
++    _, secret = _login()
++    assert secret["spec"]["target"]["template"]["metadata"]["labels"][LABEL] == "grafana"
++    with open(PHASE_2_GATE, encoding="utf-8") as f:
++        text = f.read()
++    assert f"{LABEL}=grafana" in text and KEY in text, "the phase 2 gate looks somewhere else"
+-- 
+2.47.3
+

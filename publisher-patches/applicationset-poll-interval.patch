@@ -1,0 +1,65 @@
+From ff6ff77e783d67ca05da1508187ccaa2536cdeac Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Mon, 28 Dec 2026 18:32:01 -0500
+Subject: [PATCH] Poll Gitea every minute for services the golden path creates
+
+The ApplicationSet set no interval, and Argo CD's default for an SCM
+generator is 30 minutes. Chapter 9 expects a submitted form to reach its
+first trace in under six, and tests/test_golden_path.py stops waiting
+then.
+---
+ .../3-self-service/applicationset.yaml        |  3 +++
+ tests/test_applicationset_polling.py          | 27 +++++++++++++++++++
+ 2 files changed, 30 insertions(+)
+ create mode 100644 tests/test_applicationset_polling.py
+
+diff --git a/solution/platform/3-self-service/applicationset.yaml b/solution/platform/3-self-service/applicationset.yaml
+index 421697a..069459c 100644
+--- a/solution/platform/3-self-service/applicationset.yaml
++++ b/solution/platform/3-self-service/applicationset.yaml
+@@ -33,6 +33,9 @@ spec:
+         filters:
+           - pathsExist:
+               - manifests
++        # How often the generator looks for a repository it has not seen. Argo CD's default is 30
++        # minutes, and Chapter 9 expects the form to reach a trace in under six.
++        requeueAfterSeconds: 60
+   template:
+     metadata:
+       name: "agent-{{ .repository }}"
+diff --git a/tests/test_applicationset_polling.py b/tests/test_applicationset_polling.py
+new file mode 100644
+index 0000000..6663cc9
+--- /dev/null
++++ b/tests/test_applicationset_polling.py
+@@ -0,0 +1,27 @@
++# ABOUTME: Holds the ApplicationSet's polling interval well inside the time Chapter 9's tests wait for a
++# ABOUTME: submitted service, because Argo CD's default of 30 minutes is far outside it.
++import inspect
++import os
++
++import yaml
++
++from conftest import REPO_ROOT
++from wait_for import eventually
++
++APPLICATIONSET = os.path.join(
++    REPO_ROOT, "solution", "platform", "3-self-service", "applicationset.yaml"
++)
++
++
++def test_a_submitted_service_is_found_before_the_printed_tests_give_up():
++    """tests/test_golden_path.py waits `eventually`'s default for the generated Application.
++
++    The interval may use a quarter of that, which leaves the rest for Argo CD to sync the service
++    and for the agent to start.
++    """
++    with open(APPLICATIONSET, encoding="utf-8") as handle:
++        (generator,) = yaml.safe_load(handle)["spec"]["generators"]
++    timeout = inspect.signature(eventually).parameters["timeout"].default
++    interval = generator["scmProvider"].get("requeueAfterSeconds")
++    assert interval, "requeueAfterSeconds is unset, so Argo CD polls Gitea every 30 minutes"
++    assert interval <= timeout / 4, f"polling every {interval}s is too slow for a {timeout}s wait"
+-- 
+2.47.3
+
