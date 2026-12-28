@@ -1,0 +1,38 @@
+# ABOUTME: ArgoCD Application for Grafana's admin login: a password External Secrets generates once,
+# ABOUTME: in the cluster, so no credential is in Git and the login never changes under Grafana.
+#
+# Separate from kube-prometheus-stack so that chart does not wait for the External Secrets CRDs. The
+# retry covers the time External Secrets takes to come up, and Grafana's pod waits for the Secret.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: grafana-admin
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: http://gitea-http.gitea.svc:3000/platform/packt-agentic-devops.git
+    targetRevision: main
+    path: platform/1-foundation/grafana-admin/manifests
+    directory:
+      recurse: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

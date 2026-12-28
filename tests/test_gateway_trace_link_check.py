@@ -102,7 +102,9 @@ elif tool == "kubectl":
     elif "view" in args:
         print("https://endpoint")
     elif "logs" in args:
-        print("  refreshed to abc1234" if fail != "seed" else "  pull unavailable; seeding the image-baked copy")
+        with open(os.path.join(root, "calls")) as log:
+            commit = log.read().split("--from-literal=platform_commit=")[1].split()[0]
+        print("  seeding commit " + (commit if fail != "seed" else "0" * 40))
     elif "application" in args and "json" in args:
         print(json.dumps({{"status": {{"health": {{"status": "Healthy"}}, "sync": {{"status": "Synced"}},
                                      "operationState": {{"phase": "Succeeded"}}}}}}))
@@ -180,6 +182,27 @@ def test_every_application_it_waits_for_is_declared(check):
     awaited = {line.split()[3] for line in check.calls("kubectl", "get", "application")}
     assert {"loki", "tempo", "agentgateway-runtime"} <= awaited
     assert awaited <= declared, f"no manifest declares {sorted(awaited - declared)}"
+
+
+def test_the_platform_it_installs_is_its_own_commit(check):
+    # GitHub main can be behind the fix a run is meant to check, as it was on 2026-12-28.
+    head = subprocess.run(["git", "-C", REPO_ROOT, "rev-parse", "HEAD"], capture_output=True, text=True, check=True)
+    assert check("run").returncode == 0
+    facts = [line for line in check.calls("kubectl", "create", "configmap", "platform-cluster-facts")]
+    assert len(facts) == 1 and f"--from-literal=platform_commit={head.stdout.strip()}" in facts[0].split()
+
+    refused = check("run", fail="seed")
+    assert "Gitea was seeded from" in refused.stderr
+
+
+def test_the_browser_starts_after_grafana_has_stopped_restarting(check):
+    # The probe reads the login once, so it has to face the pod that login belongs to.
+    assert check("run").returncode == 0
+    calls = check.calls()
+    rollout = [i for i, line in enumerate(calls)
+               if "rollout status deploy/kube-prometheus-stack-grafana" in line]
+    probe = [i for i, line in enumerate(calls) if "--evidence-dir" in line]
+    assert rollout and max(rollout) < min(probe)
 
 
 def test_the_controllers_security_groups_go_before_the_vpc_does(check):

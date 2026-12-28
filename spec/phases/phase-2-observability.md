@@ -23,6 +23,7 @@
 - Use the grafana-community Helm repo for Loki and Tempo; the old grafana repo charts are frozen for Enterprise.
 - Apply kube-prometheus-stack operator CRDs server-side before the release; Helm does not upgrade these CRDs and they exceed the client-side annotation limit.
 - Disable the kubeScheduler, kubeControllerManager, and kubeEtcd scrape targets; the EKS control plane is managed and not scrapable.
+- Give Grafana's admin login its own Secret, generated once by External Secrets (`grafana-admin`), and name it in `grafana.admin.existingSecret`. Left to itself the chart generates a password on every Argo CD render, which rewrites the login and restarts Grafana.
 - The OpenTelemetry Collector chart has no default mode or image repository; set both explicitly. OpenTelemetry is CNCF Graduated (May 2026).
 - Loki monolithic for the demo; Simple Scalable is deprecated. Object storage (S3), not the bundled MinIO.
 

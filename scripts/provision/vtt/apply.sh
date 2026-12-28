@@ -113,9 +113,11 @@ bootstrap_gitea() {
     # PREBUILD_PLATFORM (default false) tells the seed job whether to also materialize the
     # reconciled platform/ tree. Instructor/reference clusters set it true so they converge
     # cold; the student fleet leaves it false and builds platform/ as the workshop.
+    # PLATFORM_COMMIT (default empty) seeds that commit instead of current main.
     kubectl -n gitea create configmap platform-cluster-facts \
         --from-literal=cluster_name="${cluster}" --from-literal=vpc_id="${vpc}" \
         --from-literal=prebuild_platform="${PREBUILD_PLATFORM:-false}" \
+        --from-literal=platform_commit="${PLATFORM_COMMIT:-}" \
         --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 
     printf 'Seeding Gitea with the platform manifests...\n' >&2
