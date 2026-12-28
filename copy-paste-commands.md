@@ -26,7 +26,7 @@ Install ArgoCD once. This is the only direct install; everything after flows thr
 ```bash
 helm upgrade --install argo-cd argo-cd \
   --repo https://argoproj.github.io/argo-helm \
-  --version 9.5.22 \
+  --version 10.8.4 \
   --namespace argocd --create-namespace \
   --values solution/platform/0-bootstrap/argocd-values.yaml \
   --set crds.install=true

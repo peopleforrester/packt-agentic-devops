@@ -8,9 +8,9 @@ readonly SCRIPT_DIR
 readonly NS="workshop"
 # Pinned to match platform/1-foundation/aws-load-balancer-controller/application.yaml so provisioning and
 # the student's phase-1 sync install the identical chart version.
-readonly LBC_CHART_VERSION="3.4.0"
+readonly LBC_CHART_VERSION="3.5.0"
 # Matches platform/1-foundation/gitea/application.yaml so provisioning and phase 3 install the same chart.
-readonly GITEA_CHART_VERSION="12.6.0"
+readonly GITEA_CHART_VERSION="12.7.0"
 
 # Cluster context safety: this box is shared. Require an explicit KUBECONFIG and verify the current
 # context before any mutation. Never operate against a cluster you did not intend to.

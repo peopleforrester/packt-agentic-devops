@@ -9,7 +9,9 @@
 import glob
 import os
 import re
+import shlex
 
+import pytest
 import yaml
 
 from conftest import REPO_ROOT
@@ -19,6 +21,23 @@ INFERENCE_SERVICE = os.path.join(
     PLATFORM, "2-ai-plane", "vllm", "manifests", "inferenceservice.yaml")
 VLLM_DOCKERFILE = os.path.join(REPO_ROOT, "images", "vllm-qwen3", "Dockerfile")
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+# The charts installed before ArgoCD can install anything, by the file that runs the helm command.
+# The targetRevision check below reads only Applications, so it cannot see these commands drift.
+BOOTSTRAP_INSTALLS = {
+    "scripts/provision/vtt/apply.sh": {"aws-load-balancer-controller", "gitea"},
+    "copy-paste-commands.md": {"argo-cd"},
+    "solution/platform/0-bootstrap/README.md": {"argo-cd"},
+}
+PHASE_1_SPEC = os.path.join("spec", "phases", "phase-1-foundation.md")
+# The name the Phase 1 spec gives each component, against its name in components.yaml.
+PHASE_1_COMPONENTS = {
+    "ArgoCD": "argo-cd",
+    "cert-manager": "cert-manager",
+    "OpenBao": "openbao",
+    "External Secrets Operator": "external-secrets",
+    "Kyverno": "kyverno",
+}
 
 
 def _components():
@@ -63,6 +82,29 @@ def _chart_pins():
     return pins
 
 
+def _read(relative_path):
+    with open(os.path.join(REPO_ROOT, relative_path), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _helm_installs(relative_path):
+    """Return {chart: version} for each helm install command in a shell script or Markdown file."""
+    text = _read(relative_path)
+    constants = dict(re.findall(r'^readonly (\w+)="([^"]*)"$', text, re.MULTILINE))
+    installs = {}
+    for line in text.replace("\\\n", " ").splitlines():
+        command = re.match(r"\s*helm (?:upgrade --install|install) (.*)", line)
+        if not command:
+            continue
+        # The arguments are: release name, chart, then flags.
+        args = shlex.split(command.group(1))
+        assert "--version" in args, f"{relative_path}: helm installs {args[1]} with no --version"
+        version = args[args.index("--version") + 1]
+        variable = re.fullmatch(r"\$\{(\w+)\}", version)
+        installs[args[1].split("/")[-1]] = constants[variable.group(1)] if variable else version
+    return installs
+
+
 def _inference_service_container():
     with open(INFERENCE_SERVICE) as handle:
         doc = yaml.safe_load(handle)
@@ -88,6 +130,29 @@ def test_every_application_chart_is_pinned_at_its_target_revision():
         elif pins[chart] != revision:
             problems.append(f"{path}: installs {chart} {revision}, components.yaml pins {pins[chart]}")
     assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("path", BOOTSTRAP_INSTALLS)
+def test_bootstrap_helm_commands_install_the_pinned_charts(path):
+    """What provisioning installs is what the later sync adopts, so both use the one pin."""
+    pins = _chart_pins()
+    assert _helm_installs(path) == {chart: pins[chart] for chart in BOOTSTRAP_INSTALLS[path]}
+
+
+def test_phase_1_spec_names_the_pinned_versions():
+    """The agent builds Phase 1 from this file, so a stale version here is the one it installs."""
+    text = _read(PHASE_1_SPEC)
+    names = "|".join(map(re.escape, PHASE_1_COMPONENTS))
+    stated = re.findall(
+        rf"({names}) \((?:[^()]*, )?chart ([^\s,()]+), app ([^\s,()]+)\)", text)
+    pinned = []
+    for name, component in PHASE_1_COMPONENTS.items():
+        pin = _component(component)
+        pinned.append((name, pin["chart_version"], pin["app_version"]))
+    assert sorted(stated) == sorted(pinned)
+    # A version written any other way would escape the comparison above.
+    versions = re.findall(r"v?\d+\.\d+\.\d+", text)
+    assert sorted(versions) == sorted(v for _, chart, app in pinned for v in (chart, app))
 
 
 def test_crd_charts_move_with_their_parent():
