@@ -1,0 +1,40 @@
+From 4a59e06546d356eaf0ef847ae4fa0e20b67365e4 Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Mon, 28 Dec 2026 03:02:51 -0500
+Subject: [PATCH] Say how to clear Applications stuck at Unknown after the AI
+ plane
+
+On a cluster run three Applications stayed at sync status Unknown once the
+AI plane was applied, and a hard refresh did not clear them. Restarting the
+Argo CD application controller did. The bootstrap README now gives the
+error to look for and the command.
+---
+ solution/platform/0-bootstrap/README.md | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/solution/platform/0-bootstrap/README.md b/solution/platform/0-bootstrap/README.md
+index e3d5608..4c23b3e 100644
+--- a/solution/platform/0-bootstrap/README.md
++++ b/solution/platform/0-bootstrap/README.md
+@@ -48,6 +48,18 @@ Each points ArgoCD at its plane directory and recurses for the per-component App
+ manifests. They read from a Git host running inside the cluster, so that host has to exist and
+ hold your tree before any of them will sync.
+ 
++If, after applying `ai-plane-app.yaml`, some Applications sit at sync status `Unknown` with a
++condition reading `unable to resolve parseableType for GroupVersionKind`, the application
++controller is still diffing against a schema cache built before the AI plane's CRDs existed. A hard
++refresh does not clear it. Restarting the controller does:
++
++```bash
++kubectl -n argocd rollout restart statefulset/argo-cd-argocd-application-controller
++```
++
++On a fresh cluster this hit `InferenceService`, `Agent` and `AgentgatewayBackend` and cleared within
++a minute of the restart.
++
+ ## The supported path
+ 
+ `./provision/seed-gitea.sh` does the whole bootstrap. It installs Gitea, creates the
+-- 
+2.47.3
+

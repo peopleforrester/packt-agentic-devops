@@ -34,6 +34,19 @@ Each points ArgoCD at its plane directory and recurses for the per-component App
 manifests. All require the repo reachable by ArgoCD over Git (the `repoURL`, set to the
 public repo). Until the repo is public, use the dev path below.
 
+If, after applying `ai-plane-app.yaml`, some Applications sit at sync status `Unknown` with a
+condition reading `unable to resolve parseableType for GroupVersionKind`, the application
+controller is still diffing against a schema cache built before the AI plane's CRDs existed. A hard
+refresh does not clear it. Restart the controller to rebuild the cache.
+
+```bash
+kubectl -n argocd rollout restart statefulset/argo-cd-argocd-application-controller
+```
+
+On a fresh cluster this hit `InferenceService`, `Agent` and `AgentgatewayBackend` and cleared within
+a minute of the restart. That cluster ran the publisher's repository, which pins Argo CD v3.4.4. The
+v3.5.2 pinned here raises the same error and reloads the schema on a CRD change the same way.
+
 Two paths.
 
 Production path (App-of-Apps from Git): apply the plane app for the module, e.g.

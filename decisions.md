@@ -378,3 +378,20 @@ Answer: `prompt-library-and-errata.patch` does. The two book-print patches chang
 Decided by: the instructions in #126, carried out by hecaton's run on it.
 
 What it changes: eleven patches make the series for #65, and the `series` block in `publisher-patches/README.md` is the one list of them and their order. `tests/test_publisher_patches.py` fails if a series patch edits the publisher's `README.md` or `prompts/prompt-library.md`, or if a patch brings back a row the series fixes. If the errata patch were pushed first, the publisher's `main` would carry those two defects with no erratum for them, so the README puts the series first.
+
+## The Argo CD controller restart note goes in both bootstrap READMEs (issue #131)
+
+Date: 2026-12-28
+
+Question: the note was written during a cluster run of the publisher's repository, which pins Argo CD v3.4.4. This repository pins v3.5.2. Does its own `solution/platform/0-bootstrap/README.md` need the note?
+
+Answer: yes. The v3.4.4 and v3.5.2 sources were compared on 2026-12-28.
+
+- Both raise `unable to resolve parseableType for GroupVersionKind` from `gitops-engine/pkg/diff/diff.go` when the cached schema lacks a resource's type.
+- Both reload that schema once per CRD event in `gitops-engine/pkg/cache/cluster.go`, with no retry. The retry v3.5.2 adds covers APIService events only.
+- Every AI-plane Application here sets `ServerSideApply=true`, which selects the diff that raises the error.
+- Charts 9.5.22 and 10.8.4 both render the StatefulSet as `argo-cd-argocd-application-controller`, so one command serves both.
+
+Decided by: hecaton's run on #131, which the issue asked to decide.
+
+What it changes: this repository's README carries the note and says which version it was seen on. Nobody has seen the error on v3.5.2, and no cluster was built to look for it. The restart falls under the bootstrap exception to the rule against direct `kubectl` changes, because Helm installs Argo CD and Git does not manage it.
