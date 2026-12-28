@@ -468,3 +468,18 @@ Answer: EKS 21.23.0 with the lock unchanged. It is the last release that accepts
 Decided by: hecaton's run on #124, from the two options the issue names.
 
 What it changes: from a fresh clone, `terraform init` and `terraform validate` succeed in both roots and leave the lock files as committed. No plan or apply has run with these versions. `dev-cluster` stays on EKS 21.24.2 and provider 6.55.0, so the throwaway cluster and the student clusters differ by one minor release of the EKS module. `tests/test_fleet_contract.py` fails on a version range in either root, and `versions.lock.md` lists the EKS module versions in use.
+
+## The publisher's tree gets the same Grafana login as this one, and its test renders the chart (issue #133)
+
+Date: 2026-12-28
+
+Question: the publisher's kube-prometheus-stack Application has the defect recorded under issue #93, at chart 86.3.2. How does the publisher's tree take the correction, and what holds it there?
+
+Answer: `publisher-patches/grafana-admin-login.patch`, last in the series, carries this repository's `grafana-admin` Application and manifests, with one comment reworded. It also applies to the publisher's `main` alone.
+
+- Its test runs `helm template` twice on the vendored chart with the Application's values and compares the output. A check that `existingSecret` is set would be lighter, but it would pass if a later chart started generating something else.
+- The test therefore needs helm, which no other cluster-free test in the publisher's suite does. It fails without helm. The publisher's `provision/README.md` already asks readers to install helm.
+
+Decided by: hecaton's run on #133.
+
+What it changes: the series is twelve patches and gives tree `b6dd92e5b9c3804c8c7299b6fc8d6f9522738ead`, in place of the tree recorded under issue #127. The publisher pins External Secrets 2.6.0, so that version's controller was run against a local Kubernetes API server with the manifest. It kept one password through a second apply, a metadata change and a restart. No cluster has run it. The publisher's load balancer controller chart, 3.4.0, also renders differently each time, and no patch covers that yet.
