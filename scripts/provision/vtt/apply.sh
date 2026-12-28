@@ -182,4 +182,8 @@ main() {
     fi
 }
 
-main "$@"
+# Sourced, this only defines the functions: ../live-check/gateway-trace-link.sh bootstraps a cluster
+# with the load balancer controller and Gitea and no terminal.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

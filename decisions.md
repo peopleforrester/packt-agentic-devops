@@ -306,3 +306,17 @@ Answer: the directory changes, because the image is what the Backstage Applicati
 Decided by: hecaton's run on #116.
 
 What it changes: `publisher-patches/backstage-image-matches-the-platform.patch` carries the config, the `chmod 0755 /app` step and a test for each. `images-lock.patch` loses its comment about the mismatch and is pushed after it. The comment in this repo's `images.lock` names the patch until it lands. This supersedes the second paragraph of the issue #115 entry's answer.
+
+## A hecaton tier builds the cluster for the trace-link check (issue #93, question 4207)
+
+Date: 2026-12-28
+
+Question: seeing a gateway access-log line open its Tempo trace takes a full build on AWS. `.claude/settings.json` asks a person to approve Helm installs and changing `kubectl` commands, the book teaches that rule, and an unattended run has nobody to ask. Who builds the short-lived cluster?
+
+Answer: Elevated tier builds it.
+
+Decided by: hecaton's research under Michael's standing rules, not by Michael.
+
+What it changes: `.claude/settings.json` and `tests/test_agent_permissions.py` stay as they are. The build, the check and the teardown are one reviewed script, `scripts/provision/live-check/gateway-trace-link.sh`, and a run on this repo escalates it and does not start it. Hecaton's rule check sends the script to its custodian tier, one of the tiers above elevated, because Michael's AWS sign-in is on netcup and only that tier runs commands there.
+
+The script removes the cluster whether the check passes or fails, and keeps the Terraform state until AWS lists nothing from it. `scripts/trace_link_probe.py` does the check: it clicks from the log line to the trace and back in Chromium. On 2026-12-28 it passed against the pinned Grafana, Loki, Tempo, collector and agentgateway versions run as local processes with this repo's datasource settings, and failed when the gateway's tracing or the datasource links were taken out. The link is still unseen on a cluster until the script has run.
