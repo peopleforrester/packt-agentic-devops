@@ -520,3 +520,26 @@ Answer: the patch changes. That hunk now has two lines of context on each side, 
 Decided by: hecaton's run on #136.
 
 What it changes: the login fix can be pushed to the publisher before the rest of the series. A patch regenerated with plain `git format-patch` gets three lines of context back and has to be trimmed again. Every other patch the README says applies to `1131e55` alone was tried in a fresh clone the same day, and each one did.
+
+## cert-manager issues the load balancer controller's webhook certificate (issue #135)
+
+Date: 2026-12-28
+
+Question: the aws-load-balancer-controller chart 3.5.0 generates its webhook certificate at render time, and Argo CD renders without the cluster lookup the chart would use to keep one. Where does the certificate come from, given that `scripts/provision/vtt/apply.sh` installs the same chart before cert-manager exists?
+
+Answer: the Application sets `enableCertManager: true`. Provisioning still lets Helm generate the certificate, and cert-manager issues over it in phase 1, into the same Secret, `aws-load-balancer-tls`.
+
+- `ignoreDifferences` on the certificate fields would hide the change from Argo CD and leave the renders different. Passing a certificate in the values would put its private key in Git.
+- The Application moves to sync wave 1 and takes the retry timing of `cert-manager-issuers`. Waves here do not wait for an Application to be Healthy, so its first sync can fail until cert-manager's CRDs and webhook are up.
+- `apply.sh` sets `keepTLSSecret=true`, so a second run reads the certificate back from the cluster.
+- `tests/test_chart_renders.py` is in the Test command and needs helm. GitHub's `ubuntu-latest` image carries it (3.22.1 in image 20261129.29.1).
+
+Decided by: hecaton's run on #135.
+
+What it changes: two renders of every vendored chart an Application installs are identical. This was run on 2026-12-28 on a local kind cluster with Kubernetes 1.37, using the function from `apply.sh`, then cert-manager v1.20.2 and the Application's render applied server-side with kubectl.
+
+- With no cert-manager in the cluster the controller installed and became ready, and a second provisioning run kept its certificate.
+- cert-manager then took over the Secret. Its CA injector kept the old CA beside the one it issued, both controller pods reloaded within 35 seconds, and an Ingress sent every 8 seconds for 90 seconds was accepted each time. A second render showed no diff against the cluster.
+- With the old values, a second render replaced the certificate and the webhook refused Ingresses with `x509: certificate signed by unknown authority` for about 10 seconds, until the pods reloaded. So the defect did break the webhook, briefly, each time Argo CD applied a render.
+
+Argo CD itself was not part of that run, and neither was a provisioning run after cert-manager had taken over. No EKS cluster has run this yet.

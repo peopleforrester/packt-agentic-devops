@@ -20,7 +20,8 @@ pass. If the current context does not contain `EXPECTED_CONTEXT`, the run aborts
 touching anything.
 
 The cluster-free tests in this directory are the Test command, `bash scripts/run-tests.sh`,
-which leaves every `test_phase_*.py` file out of collection.
+which leaves every `test_phase_*.py` file out of collection. `test_chart_renders.py` runs
+`helm template` on the vendored charts, so helm has to be on PATH; it needs no network.
 
 ## Markers
 

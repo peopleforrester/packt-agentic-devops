@@ -4,9 +4,10 @@ metadata:
   name: aws-load-balancer-controller
   namespace: argocd
   annotations:
-    # Wave 0: the ingress and LB path on EKS. Replaces ingress-nginx (EOL) and
+    # The ingress and LB path on EKS. Replaces ingress-nginx (EOL) and
     # MetalLB (decorative on EKS).
-    argocd.argoproj.io/sync-wave: "0"
+    # Wave 1, with cert-manager-issuers: the chart asks cert-manager for a certificate.
+    argocd.argoproj.io/sync-wave: "1"
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
@@ -36,6 +37,12 @@ spec:
         # through Ingress and Gateway API, not legacy type=LoadBalancer annotations, so
         # this webhook is not needed. Validation caught it cascading into kyverno-svc.
         enableServiceMutatorWebhook: false
+        # cert-manager issues the webhook certificate. Left to itself the chart generates one per
+        # render and keeps it with a cluster lookup, which ArgoCD renders without, so every render
+        # carried another CA and key and selfHeal could keep replacing them. Provisioning installs
+        # this chart before cert-manager exists, with a certificate Helm generates; cert-manager
+        # then issues into the same Secret, aws-load-balancer-tls, and the pods reload it.
+        enableCertManager: true
         serviceAccount:
           create: true
           name: aws-load-balancer-controller
@@ -51,10 +58,12 @@ spec:
       selfHeal: true
     syncOptions:
       - ServerSideApply=true
+    # Sync waves do not wait for cert-manager to be ready, so the first sync can fail on its CRDs or
+    # its webhook. This is the same retry as cert-manager-issuers.
     retry:
       limit: 5
       backoff:
-        duration: 5s
+        duration: 10s
         factor: 2
         maxDuration: 3m
 # CRDs ship with helm install but not helm upgrade; manage the CRDs as a
