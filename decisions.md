@@ -496,3 +496,15 @@ Answer: the one from #128, unchanged. The cluster run is escalated for tree `f53
 Decided by: hecaton's run on #133, while merging with #128.
 
 What it changes: no patch. On the patched tree two renders of chart 86.3.2 are identical, and with `existingSecret` removed they differ and the patch's test fails. The publisher's pinned External Secrets, 2.6.0, was run against a local Kubernetes 1.34 API server with the same `Password` and `ExternalSecret`. It wrote one 32-character password and kept it through a second apply, a metadata change and a controller restart, and the API server added no field to either spec.
+
+## This repository's ApplicationSet polls Gitea every 60 seconds too (issue #134)
+
+Date: 2026-12-28
+
+Question: `solution/platform/3-self-service/applicationset.yaml` here has the gap that `publisher-patches/applicationset-poll-interval.patch` fixes for the publisher. Which interval does it take?
+
+Answer: 60 seconds, the same as the patch. Argo CD v3.5.2, the version pinned here, still defaults an SCM generator to 30 minutes (`DefaultSCMProviderRequeueAfter`), and the Phase 7 target is under 6 minutes from form to trace. Gitea runs in the cluster, so the extra requests reach no external service.
+
+Decided by: hecaton's run on #134.
+
+What it changes: `tests/test_applicationset_polling.py` reads the target from `spec/phases/phase-7-self-service.md` and fails if the interval is unset or more than a quarter of it. The patch series is unchanged and still gives tree `f5309dd4ae5842488ce50063162347a7d3c1b101`. No cluster has run this manifest with the interval set.

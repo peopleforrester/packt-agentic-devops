@@ -33,6 +33,9 @@ spec:
         filters:
           - pathsExist:
               - manifests
+        # How often the generator looks for a repo it has not seen. Argo CD's default is 30 minutes,
+        # and the golden path's target is under six from form to first trace.
+        requeueAfterSeconds: 60
   template:
     metadata:
       name: "agent-{{ .repository }}"
