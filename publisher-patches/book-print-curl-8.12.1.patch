@@ -31,7 +31,7 @@ tarball of it has been saved, so its last column is -.
  6 files changed, 34 insertions(+), 8 deletions(-)
 
 diff --git a/images.lock b/images.lock
-index b1855fd..19271c7 100644
+index d991c1f..ebb7b20 100644
 --- a/images.lock
 +++ b/images.lock
 @@ -9,7 +9,7 @@

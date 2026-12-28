@@ -17,7 +17,7 @@ at admission, which is never pulled and so has no digest.
 
 diff --git a/images.lock b/images.lock
 new file mode 100644
-index 0000000..b1855fd
+index 0000000..d991c1f
 --- /dev/null
 +++ b/images.lock
 @@ -0,0 +1,19 @@
@@ -39,7 +39,7 @@ index 0000000..b1855fd
 +ghcr.io/peopleforrester/mcp-server-everything@sha256:330885a0c4b2eed6f0cd3aae0f0b37152ccdf2852e2f6af6d616a5d5c1e9817d sha256:330885a0c4b2eed6f0cd3aae0f0b37152ccdf2852e2f6af6d616a5d5c1e9817d upstream:https://github.com/modelcontextprotocol/servers 2026-11-13
 +ghcr.io/peopleforrester/vllm-qwen3:v0.23.0-qwen3-1.7b sha256:eaf45d273e1c4a41ba3fc437f2d5f92bd6edac327d06b7210c170e9c88f19fce repo:peopleforrester/packt-agentic-devops/images/vllm-qwen3 2026-11-13
 +ghcr.io/peopleforrester/busybox:1.36 - not-an-image:kyverno-fixture-denied-at-admission-never-pulled -
-+ghcr.io/peopleforrester/backstage:2026-07-27-3 sha256:55d087ecb627c5fde0e4894e26a5c1a49ecd6b77277cf24ccb335f12180db653 repo:PacktPublishing/Agentic-DevOps-with-Claude-Code/images/backstage -
++ghcr.io/peopleforrester/backstage:2026-07-27-3 sha256:55d087ecb627c5fde0e4894e26a5c1a49ecd6b77277cf24ccb335f12180db653 repo:PacktPublishing/Agentic-DevOps-with-Claude-Code/images/backstage 2026-12-28
 -- 
 2.47.3
 

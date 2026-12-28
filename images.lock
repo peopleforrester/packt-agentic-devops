@@ -21,4 +21,4 @@ ghcr.io/peopleforrester/vllm-qwen3:v0.23.0-qwen3-1.7b sha256:eaf45d273e1c4a41ba3
 ghcr.io/peopleforrester/busybox:1.36 - not-an-image:kyverno-fixture-denied-at-admission-never-pulled -
 # images/backstage has this image's settings and /app permissions once
 # publisher-patches/backstage-image-matches-the-platform.patch is applied there.
-ghcr.io/peopleforrester/backstage:2026-07-27-3 sha256:55d087ecb627c5fde0e4894e26a5c1a49ecd6b77277cf24ccb335f12180db653 repo:PacktPublishing/Agentic-DevOps-with-Claude-Code/images/backstage -
+ghcr.io/peopleforrester/backstage:2026-07-27-3 sha256:55d087ecb627c5fde0e4894e26a5c1a49ecd6b77277cf24ccb335f12180db653 repo:PacktPublishing/Agentic-DevOps-with-Claude-Code/images/backstage 2026-12-28
