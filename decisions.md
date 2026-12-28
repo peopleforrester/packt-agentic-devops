@@ -278,3 +278,17 @@ Answer: a recorder placed first on `PATH` as `kubectl`, `podman` and `crane`. It
 Decided by: hecaton's run on #113.
 
 What it changes: `tests/test_image_registries.py` covers the smoke test, the phase gates, the vLLM build, the web-terminal workflow and the mirror. The in-cluster curl pods of the smoke test and the phase gates pull `ghcr.io/peopleforrester/curl:8.11.0`, which answered an anonymous pull request on 2026-12-27 with the digest in `images.lock`.
+
+## The Backstage row names the publisher's build directory as its source (issue #115)
+
+Date: 2026-12-28
+
+Question: `images.lock` needs a source for `ghcr.io/peopleforrester/backstage:2026-07-27-3`, and this repo has no `images/backstage`. Which build context does the row name?
+
+Answer: `images/backstage` in PacktPublishing/Agentic-DevOps-with-Claude-Code, in both locks. It is the only build context for the image in either repo's current tree. This repo's copy moved to the gitignored `internal/` directory in `69994f2`, and D19 keeps that directory out of the public repo.
+
+The publisher's directory does not rebuild the pinned digest. The `app-config.production.yaml` baked into the image differs from it in the auth policy, the ArgoCD address and the catalog location, and the image has a `chmod 0755 /app` step its Dockerfile lacks. A comment above the row says so in each lock.
+
+Decided by: hecaton's run on #115.
+
+What it changes: both locks have the row, with `-` in the saved column because the image archive holds no tarball of it. The sweep missed the image because it skips an `image:` key whose value is a map. `tests/test_images_lock.py` fails if an Application's Helm values name an image by tag that `images.lock` has no digest and source for.
