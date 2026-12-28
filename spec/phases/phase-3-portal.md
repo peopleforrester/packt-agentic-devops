@@ -5,9 +5,9 @@
 **Inputs:** Phases 1 and 2 complete. A pre-built Backstage image (Backstage is never built from source live).
 
 **Outputs:**
-- Backstage (chart 2.8.2, app on the 1.51 line) deployed from the pre-built image, catalog populated, TechDocs rendering, the ArgoCD plugin showing live sync state
-- KEDA (chart 2.20.1) for event-driven pod autoscaling
-- Argo Workflows (chart 1.0.16, app v4.0.6), Argo Events (chart 2.4.22, app v1.9.10), Argo Rollouts (chart 2.41.0, app v1.9.0)
+- Backstage (chart 2.10.0, app 1.51.2) deployed from the pre-built image, catalog populated, TechDocs rendering, the ArgoCD plugin showing live sync state
+- KEDA (chart 2.20.2, app 2.20.2) for event-driven pod autoscaling
+- Argo Workflows (chart 2.0.4, app v4.1.2), Argo Events (chart 2.4.27, app v1.9.11), Argo Rollouts (chart 2.43.0, app v1.10.0)
 - Backstage backed by PostgreSQL
 
 **Test criteria (tests/test_phase_3_portal.py):**

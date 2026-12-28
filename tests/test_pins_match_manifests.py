@@ -29,15 +29,50 @@ BOOTSTRAP_INSTALLS = {
     "copy-paste-commands.md": {"argo-cd"},
     "solution/platform/0-bootstrap/README.md": {"argo-cd"},
 }
-PHASE_1_SPEC = os.path.join("spec", "phases", "phase-1-foundation.md")
-# The name the Phase 1 spec gives each component, against its name in components.yaml.
-PHASE_1_COMPONENTS = {
-    "ArgoCD": "argo-cd",
-    "cert-manager": "cert-manager",
-    "OpenBao": "openbao",
-    "External Secrets Operator": "external-secrets",
-    "Kyverno": "kyverno",
+# The versioned components each phase spec tells the agent to install: the words the spec writes
+# before the parenthesis that holds the version, against the name in components.yaml.
+PHASE_SPECS = {
+    "phase-1-foundation.md": {
+        "ArgoCD": "argo-cd",
+        "cert-manager": "cert-manager",
+        "OpenBao": "openbao",
+        "External Secrets Operator": "external-secrets",
+        "Kyverno": "kyverno",
+    },
+    "phase-2-observability.md": {
+        "kube-prometheus-stack": "kube-prometheus-stack",
+        "Loki": "loki",
+        "Tempo": "tempo",
+        "OpenTelemetry Collector": "opentelemetry-collector",
+        "OpenTelemetry Operator": "opentelemetry-operator",
+    },
+    "phase-3-portal.md": {
+        "Backstage": "backstage",
+        "KEDA": "keda",
+        "Argo Workflows": "argo-workflows",
+        "Argo Events": "argo-events",
+        "Argo Rollouts": "argo-rollouts",
+    },
+    "phase-4-ai-gateway.md": {
+        "Gateway API standard CRDs": "gateway-api",
+        "kgateway": "kgateway",
+        "agentgateway": "agentgateway",
+    },
+    "phase-5-agent-runtime.md": {
+        "kagent": "kagent",
+        "LLM Guard": "llm-guard",
+        "OpenLLMetry": "openllmetry",
+    },
+    "phase-6-model-serving.md": {
+        "KServe": "kserve",
+        "llm-d": "llm-d",
+    },
 }
+# The Phase 6 spec names vLLM by its image tag, with no parenthesis to read.
+PHASE_SPEC_IMAGE_TAGS = {"phase-6-model-serving.md": ["vllm"]}
+# Versions that date an upstream change, so they stay put when the pin moves.
+PHASE_SPEC_HISTORY = {"phase-3-portal.md": {"default since v1.49.0"}}
+VERSION = re.compile(r"v?\d+\.\d+\.\d+")
 
 
 def _components():
@@ -139,20 +174,39 @@ def test_bootstrap_helm_commands_install_the_pinned_charts(path):
     assert _helm_installs(path) == {chart: pins[chart] for chart in BOOTSTRAP_INSTALLS[path]}
 
 
-def test_phase_1_spec_names_the_pinned_versions():
-    """The agent builds Phase 1 from this file, so a stale version here is the one it installs."""
-    text = _read(PHASE_1_SPEC)
-    names = "|".join(map(re.escape, PHASE_1_COMPONENTS))
-    stated = re.findall(
-        rf"({names}) \((?:[^()]*, )?chart ([^\s,()]+), app ([^\s,()]+)\)", text)
-    pinned = []
-    for name, component in PHASE_1_COMPONENTS.items():
-        pin = _component(component)
-        pinned.append((name, pin["chart_version"], pin["app_version"]))
-    assert sorted(stated) == sorted(pinned)
+@pytest.mark.parametrize("spec", PHASE_SPECS)
+def test_phase_spec_names_the_pinned_versions(spec):
+    """The agent builds a phase from this file, so a stale version here is the one it installs."""
+    text = _read(os.path.join("spec", "phases", spec))
+    problems = []
+    pinned = {_component(name)["app_version"] for name in PHASE_SPEC_IMAGE_TAGS.get(spec, [])}
+    for label, name in PHASE_SPECS[spec].items():
+        pin = _component(name)
+        chart, app = pin["chart_version"], pin["app_version"]
+        expected = f"chart {chart}, app {app}" if chart else app
+        pinned.update(VERSION.findall(expected))
+        stated = re.findall(rf"(?<![\w-]){re.escape(label)} \(([^()]+)\)", text)
+        if not stated:
+            problems.append(f"{label}: no version stated, components.yaml pins {expected}")
+        for words in stated:
+            if not re.search(rf"(?:^|\s){re.escape(expected)}$", words):
+                problems.append(f"{label}: states ({words}), components.yaml pins {expected}")
     # A version written any other way would escape the comparison above.
-    versions = re.findall(r"v?\d+\.\d+\.\d+", text)
-    assert sorted(versions) == sorted(v for _, chart, app in pinned for v in (chart, app))
+    for phrase in PHASE_SPEC_HISTORY.get(spec, ()):
+        assert phrase in text, f"{spec} no longer says '{phrase}', remove it from the history"
+        text = text.replace(phrase, "")
+    versions = set(VERSION.findall(text))
+    problems += [f"{v} is not a pin of this phase's components" for v in sorted(versions - pinned)]
+    problems += [f"{v} is pinned and not stated" for v in sorted(pinned - versions)]
+    assert not problems, f"{spec}:\n" + "\n".join(problems)
+
+
+def test_every_versioned_phase_spec_is_checked():
+    """A phase file that names a version and is missing from PHASE_SPECS would go unread."""
+    folder = os.path.join(REPO_ROOT, "spec", "phases")
+    versioned = {f for f in os.listdir(folder)
+                 if VERSION.search(_read(os.path.join("spec", "phases", f)))}
+    assert versioned == set(PHASE_SPECS)
 
 
 def test_crd_charts_move_with_their_parent():

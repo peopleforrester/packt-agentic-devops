@@ -5,7 +5,7 @@
 **Inputs:** Phase 5 complete (kagent, agentgateway). cert-manager (for KServe webhooks). The vLLM CPU image pre-pulled.
 
 **Outputs:**
-- KServe (v0.19.0) installed in RawDeployment mode from its OCI charts (kserve-crd then resources), cert-manager present
+- KServe (chart v0.20.0, app v0.20.0) installed in RawDeployment mode from its OCI charts (kserve-crd then resources), cert-manager present
 - An InferenceService (`serving.kserve.io/v1beta1`) serving Qwen3-1.7B (backup Qwen3-0.6B) via the vLLM CPU image `vllm/vllm-openai-cpu:v0.23.0-x86_64`, exposing an OpenAI-compatible endpoint
 - The kagent demo agent's ModelConfig from Phase 5 resolves against this endpoint; one inference request answered
 - The agent call's OTel trace walked in Tempo with `gen_ai.*` attributes; the AI-plane Grafana dashboard loads

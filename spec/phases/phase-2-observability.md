@@ -5,10 +5,10 @@
 **Inputs:** Phase 1 complete (ArgoCD, cert-manager, gp3 StorageClass). cert-manager is required before the OpenTelemetry Operator webhooks.
 
 **Outputs:**
-- kube-prometheus-stack (chart 86.3.2, operator v0.91.0; Prometheus v3.12.0, Grafana app v13.0.2, Alertmanager v0.33.0) synced, with Prometheus and Alertmanager on gp3 PVCs
-- Loki (chart 17.4.7, app 3.7.2) in monolithic mode, from the grafana-community repo
-- Tempo (single-binary chart 2.2.3, app 2.10.7) on port 3200
-- OpenTelemetry Collector (chart 0.158.2) as a daemonset plus a deployment gateway, and the OpenTelemetry Operator (chart 0.115.0)
+- kube-prometheus-stack (chart 90.0.0, app operator v0.93.1) synced with the Prometheus, Grafana and Alertmanager versions the chart bundles, Prometheus and Alertmanager on gp3 PVCs
+- Loki (chart 18.12.1, app 3.7.7) in monolithic mode, from the grafana-community repo
+- Tempo (single-binary chart 1.25.0, app 2.9.0) on port 3200
+- OpenTelemetry Collector (chart 0.172.1, app 0.159.0) as a daemonset plus a deployment gateway, and the OpenTelemetry Operator (chart 0.122.0, app 0.158.0)
 
 **Test criteria (tests/test_phase_2_observability.py):**
 - The observability Applications are Synced and Healthy

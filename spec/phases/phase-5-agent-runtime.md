@@ -5,7 +5,7 @@
 **Inputs:** Phase 4 complete (gateways up, AI policies in audit). The MCP demo server deployed: the MCP everything server over Streamable HTTP (image `mcp/everything`, mirrored to GHCR), behind a Service and routed through agentgateway.
 
 **Outputs:**
-- kagent (v0.9.9) installed from its OCI charts (kagent-crds then kagent) into the kagent namespace
+- kagent (chart 0.10.0, app v0.10.0) installed from its OCI charts (kagent-crds then kagent) into the kagent namespace
 - A demo Agent CRD written live: `kagent.dev/v1alpha2`, `kind: Agent`, `spec.type: Declarative`, `spec.declarative.systemMessage`, committed to Git and reconciled by ArgoCD
 - A ModelConfig pointing at the in-cluster vLLM OpenAI-compatible endpoint (no external key, no external spend); served in Phase 6, so the route is declared here and exercised after
 - LLM Guard (pinned 0.3.16) deployed as the input/output filter; the prompt-injection fixture is blocked and the block appears in the agentgateway audit log
