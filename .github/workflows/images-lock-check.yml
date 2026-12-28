@@ -1,0 +1,29 @@
+# ABOUTME: Fails when the digest GHCR serves for the web-terminal tag differs from its images.lock row,
+# ABOUTME: on every push to staging and main, so a stale row keeps a commit red until it is corrected.
+#
+# No path filter: the tag moves without a commit that touches the lock, so a filter would let the next
+# unrelated commit go green over a stale row. The check reads GHCR, so it is not part of the
+# network-free suite in tests.yml.
+name: images-lock-check
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main, staging]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest
+      - name: Prove the check fails on a replaced digest
+        run: python -m pytest -q scripts/test_check_web_terminal_lock.py
+      - name: Compare the served digest with images.lock
+        run: python scripts/check_web_terminal_lock.py

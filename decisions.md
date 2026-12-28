@@ -395,3 +395,15 @@ Answer: yes. The v3.4.4 and v3.5.2 sources were compared on 2026-12-28.
 Decided by: hecaton's run on #131, which the issue asked to decide.
 
 What it changes: this repository's README carries the note and says which version it was seen on. Nobody has seen the error on v3.5.2, and no cluster was built to look for it. The restart falls under the bootstrap exception to the rule against direct `kubectl` changes, because Helm installs Argo CD and Git does not manage it.
+
+## Only staging builds the web-terminal image, and CI compares its tag with the lock (issue #132)
+
+Date: 2026-12-28
+
+Question: `build-web-terminal.yml` ran on the push to staging and again on the promotion to main, and each run pushed the one `web-terminal` tag with a different digest. Which branch builds the image, and what reports an `images.lock` row the tag has moved away from?
+
+Answer: staging builds it, and main builds nothing. An edit to the workflow file alone no longer builds either, because it does not change the image and would move the tag. `scripts/check_web_terminal_lock.py` compares the digest GHCR serves with the row. It runs in the build workflow after the push and in `images-lock-check.yml` on every push to staging or main.
+
+Decided by: hecaton's run on #132.
+
+What it changes: a commit that changes `images/web-terminal/` is red on staging after its build, and the next commit, with the pushed digest in `images.lock`, is green. Promotion waits for that commit. The image's baked workshop clone is of main as it stood before the promotion, and both the terminal's entrypoint and the Gitea seed job refresh it when they start. The check needs the network, so the Test command leaves it out: `tests/test_web_terminal_lock_check.py` covers the triggers and the lock parsing there, and `images-lock-check.yml` runs `scripts/test_check_web_terminal_lock.py`, which gives the check a replaced digest and expects it to fail.

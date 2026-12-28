@@ -1,14 +1,17 @@
 # ABOUTME: Build and push the student web-terminal image (ttyd + kubectl + aws + Claude Code) to GHCR
 # ABOUTME: with rootless Podman on GitHub's runners. Triggered on changes to images/web-terminal/** or manually.
+#
+# Only a push to staging builds. Two builds of one commit have different digests, so a second build when
+# the commit is promoted to main would move the tag away from its images.lock row. For the same reason
+# an edit to this file alone builds nothing; run the workflow by hand to rebuild.
 name: build-web-terminal
 
 on:
   workflow_dispatch: {}
   push:
-    branches: [staging, main]
+    branches: [staging]
     paths:
       - 'images/web-terminal/**'
-      - '.github/workflows/build-web-terminal.yml'
 
 permissions:
   contents: read
@@ -42,3 +45,18 @@ jobs:
         run: podman build --tag "$IMAGE" images/web-terminal
       - name: Push
         run: podman push "$IMAGE"
+
+  # Every build moves the tag, so this job fails until a commit puts the pushed digest in images.lock.
+  # images-lock-check.yml then passes on that commit.
+  lock:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compare the pushed digest with images.lock
+        run: python scripts/check_web_terminal_lock.py

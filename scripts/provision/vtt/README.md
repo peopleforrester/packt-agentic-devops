@@ -21,6 +21,9 @@ The browser terminal a student lands in from the credential-claim email. A two-p
 - The image is built from `images/web-terminal/` (ttyd, kubectl, AWS CLI, helm, eksctl, k9s, yq,
   Starship, Claude Code, the workshop repo pre-cloned) and published to
   `ghcr.io/peopleforrester/packt-agentic-devops:web-terminal` (public).
+- Only a push to staging that changes `images/web-terminal/` builds it. The build moves the tag, so its
+  `lock` job fails until a commit puts the new digest in `images.lock`. Check the row by hand with
+  `python scripts/check_web_terminal_lock.py`.
 
 ## Session persistence
 
