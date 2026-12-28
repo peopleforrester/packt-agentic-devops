@@ -1,4 +1,4 @@
-From 855e8ea839c8ae3b03cb562fe27698feacadbcd2 Mon Sep 17 00:00:00 2001
+From 0c2754e845e4a087ac9907c189b4f650ffed2679 Mon Sep 17 00:00:00 2001
 From: hecaton <hecaton@localhost>
 Date: Mon, 28 Dec 2026 05:30:15 +0100
 Subject: [PATCH] Record the container images this repository names, pinned by
@@ -11,16 +11,16 @@ because its Application splits the reference into registry, repository
 and tag. The busybox row is the policy fixture image that Kyverno denies
 at admission, which is never pulled and so has no digest.
 ---
- images.lock | 21 +++++++++++++++++++++
- 1 file changed, 21 insertions(+)
+ images.lock | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
  create mode 100644 images.lock
 
 diff --git a/images.lock b/images.lock
 new file mode 100644
-index 0000000..7581e8d
+index 0000000..b1855fd
 --- /dev/null
 +++ b/images.lock
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,19 @@
 +# images.lock: every container image this repo depends on, pinned by digest.
 +# Columns: ref  digest  source  saved   (whitespace-separated, one image per line)
 +# source: repo:<owner/name[/path]>  build context in a repo we own
@@ -39,8 +39,6 @@ index 0000000..7581e8d
 +ghcr.io/peopleforrester/mcp-server-everything@sha256:330885a0c4b2eed6f0cd3aae0f0b37152ccdf2852e2f6af6d616a5d5c1e9817d sha256:330885a0c4b2eed6f0cd3aae0f0b37152ccdf2852e2f6af6d616a5d5c1e9817d upstream:https://github.com/modelcontextprotocol/servers 2026-11-13
 +ghcr.io/peopleforrester/vllm-qwen3:v0.23.0-qwen3-1.7b sha256:eaf45d273e1c4a41ba3fc437f2d5f92bd6edac327d06b7210c170e9c88f19fce repo:peopleforrester/packt-agentic-devops/images/vllm-qwen3 2026-11-13
 +ghcr.io/peopleforrester/busybox:1.36 - not-an-image:kyverno-fixture-denied-at-admission-never-pulled -
-+# images/backstage as committed does not rebuild the digest below: the pushed image also makes /app
-+# traversable and carries auth, catalog and ArgoCD settings that directory lacks.
 +ghcr.io/peopleforrester/backstage:2026-07-27-3 sha256:55d087ecb627c5fde0e4894e26a5c1a49ecd6b77277cf24ccb335f12180db653 repo:PacktPublishing/Agentic-DevOps-with-Claude-Code/images/backstage -
 -- 
 2.47.3

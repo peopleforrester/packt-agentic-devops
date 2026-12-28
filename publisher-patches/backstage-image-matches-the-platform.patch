@@ -1,0 +1,191 @@
+From 3ee08354d601834adb10cfff4519470925503d67 Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Sun, 27 Dec 2026 23:58:16 -0500
+Subject: [PATCH] Match images/backstage to the Backstage image the platform
+ runs
+
+The production config and the Dockerfile had drifted from the files
+inside ghcr.io/peopleforrester/backstage:2026-07-27-3, so a reader who
+built the image got a portal that could not work here. The config named
+an Argo CD Service that does not exist and a catalog repository nothing
+creates, doubled the /v1 in the proxy path, and left the catalog behind
+authentication. The Dockerfile never made /app readable by the node
+user, although the Backstage Application says it does.
+
+The config now parses to the same settings as the one in the image, and
+the Dockerfile runs chmod 0755 /app after unpacking the bundle, as the
+image's build history does. tests/test_backstage_image.py checks both
+against the Argo CD address in the Gitea seed job, the repository
+seed-gitea.sh creates and the template it pushes.
+---
+ images/backstage/Dockerfile                 |  4 ++
+ images/backstage/README.md                  |  3 +-
+ images/backstage/app-config.production.yaml | 20 ++++--
+ tests/test_backstage_image.py               | 72 +++++++++++++++++++++
+ 4 files changed, 93 insertions(+), 6 deletions(-)
+ create mode 100644 tests/test_backstage_image.py
+
+diff --git a/images/backstage/Dockerfile b/images/backstage/Dockerfile
+index 802c865..63a7509 100644
+--- a/images/backstage/Dockerfile
++++ b/images/backstage/Dockerfile
+@@ -30,6 +30,10 @@ RUN --mount=type=cache,target=/home/node/.cache/yarn \
+ COPY packages/backend/dist/bundle.tar.gz app-config.yaml app-config.production.yaml ./
+ RUN tar xzf bundle.tar.gz && rm bundle.tar.gz
+ 
++# The bundle's top-level entry has mode 0700, and unpacking it as root puts that mode on /app. The
++# node user then cannot enter /app, and Node reports "Cannot find module '/app/packages/backend'".
++RUN chmod 0755 /app
++
+ USER node
+ ENTRYPOINT ["node", "packages/backend", \
+             "--config", "app-config.yaml", \
+diff --git a/images/backstage/README.md b/images/backstage/README.md
+index 0d7128f..fa10947 100644
+--- a/images/backstage/README.md
++++ b/images/backstage/README.md
+@@ -16,7 +16,8 @@ the image in your own registry, or see how the image the platform runs is actual
+   scaffolded app by the build script.
+ - `app-config.production.yaml` — production config: in-cluster Gitea integration, the
+   ArgoCD proxy and plugin config, TechDocs, catalog, guest auth. Secrets and hosts come
+-  from env vars injected by the Helm release, never hardcoded.
++  from env vars injected by the Helm release, never hardcoded. It turns off the backend's
++  default auth policy, so anyone who can reach the portal can use its API without a token.
+ - `overlay/packages/backend/src/index.ts` — backend wiring: the standard new-backend
+   system plus `@backstage/plugin-scaffolder-backend-module-gitea`.
+ - `build-and-push.sh` — scaffolds (once), adds plugins, applies the overlay, builds the
+diff --git a/images/backstage/app-config.production.yaml b/images/backstage/app-config.production.yaml
+index 46687b5..0bd7ffd 100644
+--- a/images/backstage/app-config.production.yaml
++++ b/images/backstage/app-config.production.yaml
+@@ -10,6 +10,12 @@ backend:
+   baseUrl: ${BACKSTAGE_BASE_URL}
+   listen:
+     port: 7007
++  auth:
++    # The backend system requires a credential on every plugin route by default, so a catalog
++    # read without a token returns 401 "Missing credentials" even with the guest provider on.
++    # This cluster is disposable and the portal has no ingress, so the default policy is off
++    # and the catalog can be read without a token. Never do this in a real deployment.
++    dangerouslyDisableDefaultAuthPolicy: true
+   cors:
+     origin: ${BACKSTAGE_BASE_URL}
+   csp:
+@@ -27,10 +33,13 @@ integrations:
+       username: ${GITEA_USERNAME}
+       password: ${GITEA_TOKEN}
+ 
+-# In-cluster ArgoCD, surfaced via the proxy and the argo-cd plugin.
++# In-cluster ArgoCD, surfaced via the proxy and the argo-cd plugin. The Helm release is named
++# argo-cd, so the server Service is argo-cd-argocd-server. The name argocd-server does not resolve.
+ proxy:
+   '/argocd/api':
+-    target: https://argocd-server.argocd.svc/api/v1/
++    # The target ends at /api because the proxy appends whatever follows the /argocd/api key:
++    # /api/proxy/argocd/api/v1/applications has to reach <server>/api/v1/applications.
++    target: https://argo-cd-argocd-server.argocd.svc/api
+     changeOrigin: true
+     secure: false
+     headers:
+@@ -41,7 +50,7 @@ argocd:
+     - type: 'config'
+       instances:
+         - name: in-cluster
+-          url: https://argocd-server.argocd.svc
++          url: https://argo-cd-argocd-server.argocd.svc
+           token: ${ARGOCD_AUTH_TOKEN}
+ 
+ techdocs:
+@@ -61,8 +70,9 @@ catalog:
+   rules:
+     - allow: [Component, System, API, Resource, Location, Template, Group, User]
+   locations:
+-    # The golden-path template, registered so it appears in the scaffolder.
++    # The golden-path template, registered so it appears in the scaffolder. It is read from the
++    # repository provision/seed-gitea.sh creates in Gitea and pushes your platform tree to.
+     - type: url
+-      target: http://${GITEA_HOST}/agents/platform-catalog/raw/branch/main/agent-service/template.yaml
++      target: http://${GITEA_HOST}/platform/packt-agentic-devops/raw/branch/main/platform/3-self-service/agent-service/template.yaml
+       rules:
+         - allow: [Template]
+diff --git a/tests/test_backstage_image.py b/tests/test_backstage_image.py
+new file mode 100644
+index 0000000..1158212
+--- /dev/null
++++ b/tests/test_backstage_image.py
+@@ -0,0 +1,72 @@
++# ABOUTME: Checks images/backstage against the platform its image runs on: the Argo CD Service, the
++# ABOUTME: seeded repository and the /app permissions, none of which a build of the image would catch.
++#
++# The published image and this directory drifted apart once. The directory named an Argo CD Service
++# and a catalog repository that nothing here creates, left the catalog behind authentication, and
++# lacked the step that lets the node user read /app. Each of those builds and pushes cleanly.
++import os
++import re
++
++import yaml
++from conftest import REPO_ROOT
++
++IMAGE_DIR = os.path.join(REPO_ROOT, "images", "backstage")
++SEED_JOB = os.path.join(
++    REPO_ROOT, "solution", "platform", "1-foundation", "gitea-config", "manifests", "seed-job.yaml"
++)
++SEED_SCRIPT = os.path.join(REPO_ROOT, "provision", "seed-gitea.sh")
++
++
++def _read(path):
++    with open(path, encoding="utf-8") as handle:
++        return handle.read()
++
++
++def _config():
++    return yaml.safe_load(_read(os.path.join(IMAGE_DIR, "app-config.production.yaml")))
++
++
++def _argocd_server():
++    # The seed job mints Backstage's token from this address, so the portal has to use the same one.
++    found = re.search(r'value: "(https://[^"/]*argocd[^"/]*)"', _read(SEED_JOB))
++    assert found, "no Argo CD address in the gitea-config seed job; the pattern has gone stale"
++    return found.group(1)
++
++
++def _seeded_repo():
++    script = _read(SEED_SCRIPT)
++    return "/".join(re.search(rf'^{name}="([^"]+)"', script, re.M).group(1) for name in ("ORG", "REPO"))
++
++
++def test_the_plugin_and_the_proxy_reach_the_installed_argocd_server():
++    config = _config()
++    server = _argocd_server()
++    instances = config["argocd"]["appLocatorMethods"][0]["instances"]
++    assert [i["url"] for i in instances] == [server]
++    # The proxy appends whatever follows its /argocd/api key, so the target stops at /api. A target
++    # of /api/v1/ turns /api/proxy/argocd/api/v1/applications into /api/v1/v1/applications.
++    assert config["proxy"]["/argocd/api"]["target"] == f"{server}/api"
++
++
++def test_the_catalog_reads_the_template_from_the_seeded_repo():
++    targets = [location["target"] for location in _config()["catalog"]["locations"]]
++    prefix = f"http://${{GITEA_HOST}}/{_seeded_repo()}/raw/branch/main/platform/"
++    for target in targets:
++        assert target.startswith(prefix), f"{target} is not in the repository seed-gitea.sh pushes"
++        # platform/ is a copy of solution/platform/, so the file has to exist there.
++        path = os.path.join(REPO_ROOT, "solution", "platform", target[len(prefix):])
++        assert os.path.isfile(path), f"the catalog location {target} names a file that does not exist"
++
++
++def test_the_catalog_answers_without_a_token():
++    # The phase 3 gate reads the catalog with a plain curl, which gets a 401 under the default policy.
++    assert _config()["backend"].get("auth", {}).get("dangerouslyDisableDefaultAuthPolicy") is True
++
++
++def test_app_is_opened_to_the_node_user_after_the_bundle_unpacks():
++    # bundle.tar.gz holds a ./ entry with mode 0700, and unpacking it as root puts that on /app.
++    dockerfile = _read(os.path.join(IMAGE_DIR, "Dockerfile"))
++    steps = [dockerfile.find(s) for s in ("tar xzf bundle.tar.gz", "\nRUN chmod 0755 /app\n", "\nUSER node\n")]
++    assert -1 not in steps and steps == sorted(steps), (
++        "the Dockerfile must run chmod 0755 /app after unpacking the bundle and before USER node"
++    )
+-- 
+2.47.3
+

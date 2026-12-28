@@ -292,3 +292,17 @@ The publisher's directory does not rebuild the pinned digest. The `app-config.pr
 Decided by: hecaton's run on #115.
 
 What it changes: both locks have the row, with `-` in the saved column because the image archive holds no tarball of it. The sweep missed the image because it skips an `image:` key whose value is a map. `tests/test_images_lock.py` fails if an Application's Helm values name an image by tag that `images.lock` has no digest and source for.
+
+## The publisher's Backstage directory takes the running image's settings (issue #116)
+
+Date: 2026-12-28
+
+Question: `images/backstage` in PacktPublishing/Agentic-DevOps-with-Claude-Code and the files inside `ghcr.io/peopleforrester/backstage:2026-07-27-3` disagree. Which one changes, and does the publisher's copy take the image's file word for word?
+
+Answer: the directory changes, because the image is what the Backstage Application pulls, and the directory's Argo CD address and catalog repository exist nowhere on the platform. The settings match exactly, checked by parsing both files. The comments do not: the image's describe a workshop, and the publisher's copy describes the reader's own cluster.
+
+`dangerouslyDisableDefaultAuthPolicy` goes with the rest. The Phase 3 gate reads the catalog without a token, and the default policy answers that with a 401. The directory's README and the comment beside the setting both say what it opens.
+
+Decided by: hecaton's run on #116.
+
+What it changes: `publisher-patches/backstage-image-matches-the-platform.patch` carries the config, the `chmod 0755 /app` step and a test for each. `images-lock.patch` loses its comment about the mismatch and is pushed after it. The comment in this repo's `images.lock` names the patch until it lands. This supersedes the second paragraph of the issue #115 entry's answer.
