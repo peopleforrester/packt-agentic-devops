@@ -24,8 +24,12 @@ metadata:
   labels:
     app.kubernetes.io/part-of: agentic-platform
 spec:
+  # group, kind and weight are the API server's own defaults. Argo CD compares this file with the
+  # live route, so leaving one out keeps the Application OutOfSync after every sync.
   parentRefs:
-    - name: agentgateway-proxy
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway-proxy
       namespace: agentgateway
   rules:
     - matches:
@@ -42,5 +46,8 @@ spec:
               type: ReplacePrefixMatch
               replacePrefixMatch: /
       backendRefs:
-        - name: ${{ values.name | dump }}
+        - group: ""
+          kind: Service
+          name: ${{ values.name | dump }}
           port: 8080
+          weight: 1

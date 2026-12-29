@@ -14,6 +14,10 @@ from conftest import REPO_ROOT
 
 SELF_SERVICE = Path(REPO_ROOT, "solution", "platform", "3-self-service")
 AGENT_SERVICE = SELF_SERVICE / "agent-service"
+HTTPROUTE_CRD = Path(
+    REPO_ROOT, "solution", "platform", "2-ai-plane", "gateway-api", "manifests",
+    "gateway.networking.k8s.io_httproutes.yaml",
+)
 PARAMETERS = {
     "name": "incident-triage",
     "description": "Governed agent service for incident triage",
@@ -173,6 +177,36 @@ def test_the_generated_route_strips_its_prefix(rendered):
         "type": "URLRewrite",
         "urlRewrite": {"path": {"type": "ReplacePrefixMatch", "replacePrefixMatch": "/"}},
     }]
+
+
+def _missing_defaults(schema, value, where):
+    """Every field the CRD would fill in under a value: its path and the default."""
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _missing_defaults(schema.get("items", {}), item, f"{where}[{index}]")
+    elif isinstance(value, dict):
+        for name, field in schema.get("properties", {}).items():
+            if name in value:
+                yield from _missing_defaults(field, value[name], f"{where}.{name}")
+            elif "default" in field:
+                yield f"{where}.{name}", field["default"]
+
+
+def test_the_generated_route_states_every_default_the_api_server_adds(rendered):
+    """Argo CD compares the route in Git with the one in the cluster.
+
+    A field the CRD fills in is missing from Git, so the Application stays OutOfSync after every
+    sync. The publisher's cluster run of 2026-12-29 showed it with this same route.
+    """
+    route = yaml.safe_load((rendered / "manifests" / "httproute.yaml").read_text())
+    crd = yaml.safe_load(HTTPROUTE_CRD.read_text())
+    version = route["apiVersion"].split("/")[1]
+    (schema,) = [
+        v["schema"]["openAPIV3Schema"]["properties"]["spec"]
+        for v in crd["spec"]["versions"] if v["name"] == version
+    ]
+    missing = dict(_missing_defaults(schema, route["spec"], "spec"))
+    assert not missing, f"the generated route leaves these to the API server: {missing}"
 
 
 def test_a_generated_application_carries_its_repository_label():
