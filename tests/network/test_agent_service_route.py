@@ -248,7 +248,9 @@ def _agent_spans(addresses, headers):
         for line in addresses["spans"].read_text().split("\n")[:-1]:
             for group in json.loads(line)["resourceSpans"]:
                 resource = {a["key"]: a["value"].get("stringValue") for a in group["resource"]["attributes"]}
-                if resource.get("service.name", "").replace("_", "-") != PARAMETERS["name"]:
+                # The name the book's Tempo query uses. The agent sends incident_triage, and the
+                # collector's transform/agent_name turns it back.
+                if resource.get("service.name") != PARAMETERS["name"]:
                     continue
                 spans += [span for scope in group["scopeSpans"] for span in scope["spans"]]
         # The server span ends last, so the others are there once it is.

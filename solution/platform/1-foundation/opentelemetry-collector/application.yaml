@@ -42,6 +42,18 @@ spec:
             # IMDS) plus env is enough. Dropping eks avoids the CrashLoopBackOff.
             resourcedetection:
               detectors: [env, ec2]
+            # kagent v0.10.0 reports an agent as service.name with each hyphen turned into an
+            # underscore, so incident-triage arrives as incident_triage. A Kubernetes name holds no
+            # underscore, so turning them back gives the agent's own name, which the book searches
+            # Tempo for.
+            transform/agent_name:
+              error_mode: ignore
+              trace_statements:
+                - context: resource
+                  conditions:
+                    - attributes["service.namespace"] == "kagent"
+                  statements:
+                    - replace_pattern(attributes["service.name"], "_", "-")
             # Copies the X-Request-ID the gateway put in tracestate to `request.id`, the attribute the
             # book searches Tempo for. agentgateway-runtime's request-id-policy.yaml says why it
             # travels that way.
@@ -68,7 +80,7 @@ spec:
             pipelines:
               traces:
                 receivers: [otlp]
-                processors: [memory_limiter, resourcedetection, transform/request_id, batch]
+                processors: [memory_limiter, resourcedetection, transform/agent_name, transform/request_id, batch]
                 exporters: [otlp/tempo]
               # The agentgateway audit policy sends access logs here over OTLP. Without this
               # entry the chart's default logs pipeline applies, whose only exporter is debug,

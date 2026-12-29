@@ -482,6 +482,22 @@ def test_audit_logs_reach_loki_not_the_debug_exporter():
     )
 
 
+def test_an_agents_trace_carries_the_agents_own_name():
+    """The book searches Tempo for resource.service.name = "incident-triage".
+
+    kagent v0.10.0 reports that agent as incident_triage, with each hyphen turned into an
+    underscore. tests/network/test_agent_service_route.py sends the pinned image's spans through this
+    processor.
+    """
+    config = yaml.safe_load(open(COLLECTOR_APP))["spec"]["source"]["helm"]["valuesObject"]["config"]
+    assert "transform/agent_name" in config["service"]["pipelines"]["traces"]["processors"]
+    assert config["processors"]["transform/agent_name"]["trace_statements"] == [{
+        "context": "resource",
+        "conditions": ['attributes["service.namespace"] == "kagent"'],
+        "statements": ['replace_pattern(attributes["service.name"], "_", "-")'],
+    }]
+
+
 def test_the_request_id_the_gateway_forwards_is_the_one_the_collector_copies():
     """The two halves share only a tracestate key, and a mismatch leaves every pod healthy.
 
