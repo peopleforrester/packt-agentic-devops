@@ -91,8 +91,10 @@ if tool == "git":
         os.execv(real, ["git", "commit", "--quiet", "--allow-empty", "-m", os.path.basename(args[-1])])
     else:
         os.execv(real, ["git", *args])
-elif tool == "ss" and fail == "port":
-    print("LISTEN 0 4096 127.0.0.1:3000 0.0.0.0:*")
+elif tool == "ss" and fail == "ss":
+    sys.exit("Cannot open netlink socket")
+elif tool == "ss" and fail.startswith("listener:") and args[-1].endswith(":3000"):
+    print("LISTEN 0 4096 " + fail.split(":", 1)[1] + ":3000 0.0.0.0:*")
 elif tool == "terraform":
     path = next((a.split("=", 1)[1] for a in args if a.startswith("-state=")), None)
     if "init" in args and fail == "init":
@@ -355,13 +357,30 @@ def test_the_audit_lines_it_ships_are_the_calls_it_made(check):
     assert all(line["tool_response"] == {"exit_code": 0} for line in lines)
 
 
-@pytest.mark.parametrize("fail", ["clone", "moved", "am", "collect", "port", "init"])
+@pytest.mark.parametrize("fail", ["clone", "moved", "am", "collect", "ss", "init"])
 def test_a_problem_found_before_the_build_builds_nothing(check, fail):
     result = check("run", fail=fail)
     assert result.returncode != 0
     assert "FATAL" in result.stderr
     assert not check.calls("terraform", "apply")
     assert check.state()["cluster"] is False
+
+
+# As ss prints them. kubectl port-forward binds 127.0.0.1 and ::1, and a wildcard covers both.
+@pytest.mark.parametrize("address", ["127.0.0.1", "0.0.0.0", "*", "[::1]", "[::]", "[::ffff:127.0.0.1]"])
+def test_a_listener_where_a_forward_binds_builds_nothing(check, address):
+    result = check("run", fail=f"listener:{address}")
+    assert result.returncode != 0
+    assert "port 3000 on this host is in use" in result.stderr
+    _assert_nothing_built(check)
+
+
+@pytest.mark.parametrize("address", ["100.64.0.7", "[fd7a:115c:a1e0::7]"])
+def test_a_listener_on_the_hosts_other_addresses_does_not_stop_the_run(check, address):
+    # On 2026-12-29 a Grafana on netcup's Tailscale address alone stopped the run before it started.
+    result = check("run", fail=f"listener:{address}")
+    assert result.returncode == 0, result.stderr
+    assert _verdicts(result) == dict.fromkeys(CHECKS, "PASS")
 
 
 @pytest.mark.parametrize("fail", ["apply", "endpoint", "cluster-facts", "argocd", "seed-gitea"])

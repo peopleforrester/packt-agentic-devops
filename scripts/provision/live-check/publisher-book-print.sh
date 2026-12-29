@@ -117,11 +117,18 @@ prepare_tree() {
     log "    tested tree:   ${TESTED_TREE} (${count} patches)"
 }
 
+# Reads ss's lines and succeeds when one listens where kubectl port-forward binds: 127.0.0.1, ::1, or a
+# wildcard, which ss prints as 0.0.0.0, * or [::]. A service on another address of this host is no conflict.
+blocks_a_forward() {
+    awk '$4 ~ /^(127\.|0\.0\.0\.0:|\*:|\[::1?\]:|\[::ffff:127\.)/ { found = 1 } END { exit !found }'
+}
+
 preflight() {
     refuse_to_start_unless_clean uv git curl ss timeout
-    local port
+    local port listeners
     for port in "${GITEA_PORT}" "${GATEWAY_PORT}" "${BACKSTAGE_PORT}" "${LOKI_LOCAL_PORT}"; do
-        [[ -z "$(ss -Hltn "sport = :${port}")" ]] || die "port ${port} on this host is in use, and a check forwards it"
+        listeners="$(ss -Hltn "sport = :${port}")" || die "could not list the listeners on port ${port}"
+        ! blocks_a_forward <<<"${listeners}" || die "port ${port} on this host is in use, and a check forwards it"
     done
     prepare_tree
     pytest_ --collect-only -q "${GATES[@]}" "${GOLDEN_PATH_TEST}" "${TRACE_TEST}" "${AUDIT_TEST}" \
