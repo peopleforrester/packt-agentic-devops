@@ -696,3 +696,20 @@ Decided by: hecaton's run on #146.
 What it changes: measured on one 16-CPU host with the shipped image and config, pinned to two CPUs. Before, a scan ran on 16 threads, and a freshly started adapter refused a 20-message chat at its deadline after 13 scans. After, a scan runs on two threads, and the same chat is answered on the first request, in about 1.9 seconds. `tests/network/test_llm_guard_long_chat.py` holds both in the E2E command. No cluster has run it yet.
 
 ONNX Runtime also uses the thread that asks for a scan. The adapter scans one message at a time for each request, so two chats scanned at the same moment use three threads between them.
+
+## The guard's fail-closed message is quoted whole, for each gateway version (issue #142)
+
+Date: 2026-12-29
+
+Question: `scripts/guard_verdict.py` and the LLM Guard demo README quoted `failed to process LLM request` for a prompt guard that is down. What does the pinned agentgateway return in each repository, and how is the publisher's copy corrected while the cluster run on #128 is pinned to its series?
+
+Answer: the two versions word it differently, and each repository quotes its own. Both images were run on one host with a stand-in model and guard.
+
+- v1.5.0, pinned here, answers 503 `failed to process LLM request: prompt guard failed` when the scan of the prompt fails, and `failed to process LLM response: prompt guard failed` when the scan of the answer does. The old text matched only the first.
+- v1.3.0, pinned by the publisher, answers 503 `processing failed: prompt guard failed` in both cases.
+- The script looks for the whole message. The first words alone also start the gateway's answer to a request it cannot parse, which is 400 on v1.5.0 and 503 on v1.3.0.
+- The publisher's two fixes are patches that go on after the series and stay out of its list. Adding them to it would change the tree the cluster run tests.
+
+Decided by: hecaton's run on #142.
+
+What it changes: `tests/network/test_guard_fail_closed_body.py` runs the pinned image in the E2E command, so a re-pin that changes the wording fails there. The publisher's smoke test reads a finished pod's log. This repository's smoke test still attaches, and #144 has that change.
