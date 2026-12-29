@@ -153,7 +153,10 @@ spec:
           resources:
             requests:
               cpu: "250m"
-              memory: "512Mi"
+              # What the kubelet counts for this container once the model is loaded, about 1.8 GiB,
+              # with a little room. A pod above its request is among the first evicted when the node
+              # runs short of memory.
+              memory: "2Gi"
             limits:
               # An agent's turn is several messages, each scanned in its own call, and the adapter
               # has 8 seconds for all of them. At one CPU a system prompt alone took 2 to 6 seconds

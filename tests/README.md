@@ -35,7 +35,8 @@ The tests in `network/` need the network and no cluster. They are the E2E comman
   classifier's threads, so the machine needs more CPUs than the scanner's limit of two for that
   count to prove anything.
 - `test_llm_guard_first_start.py` needs rootless podman and the same image. It starts with an empty
-  model directory, so every run downloads the model again. It takes about 30 seconds.
+  model directory, so every run downloads the model again. It takes about 30 seconds on a fast
+  connection. It also checks that the loaded scanner stays within its memory request.
 - `test_guard_fail_closed_body.py` needs rootless podman. It pulls the agentgateway image
   `components.yaml` pins (about 100 MB) and takes a few seconds.
 

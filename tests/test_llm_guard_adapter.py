@@ -571,3 +571,15 @@ def test_the_scanner_has_the_memory_a_first_start_needs():
         "spec"]["template"]["spec"]["containers"][0]
     limit = container["resources"]["limits"]["memory"]
     assert limit.endswith("Gi") and int(limit.removesuffix("Gi")) >= 3, limit
+
+
+def test_the_scanner_requests_the_memory_it_settles_at():
+    """The kubelet counts up to 1,852 MiB for it once the model is loaded, and the scheduler counts the request.
+
+    A pod above its request is also among the first evicted when the node runs short of memory.
+    tests/network/test_llm_guard_first_start.py compares the request with the shipped image.
+    """
+    container = _one(_docs(SCANNER_MANIFEST), "Deployment", "llm-guard")[
+        "spec"]["template"]["spec"]["containers"][0]
+    request = container["resources"]["requests"]["memory"]
+    assert request.endswith("Gi") and int(request.removesuffix("Gi")) * 1024 >= 1852, request

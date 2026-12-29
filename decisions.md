@@ -849,3 +849,20 @@ Limits: only a request that crosses `agentgateway-proxy` gets the attribute. An 
 Decided by: hecaton's run on #154.
 
 What it changes: `request-id-policy.yaml` in `agentgateway-runtime`, a `transform/request_id` processor in the collector, and the skeleton's `agent.yaml`. `tests/network/test_agent_service_route.py` sends requests through agentgateway v1.5.0, the Go image and collector 0.159.0 with the shipped policy and processor. The skeleton's message was also rendered once with nunjucks 3.2.4. No cluster has run any of this. The Go runtime reports `incident-triage` as service `incident_triage`, so the query on page 239 still finds nothing here until #161 settles the name.
+
+## LLM Guard requests 2 GiB of memory, and the node has room for it (issue #157)
+
+Date: 2026-12-29
+
+Question: LLM Guard requested 512Mi and settles far above it. What should it request, and does the t3.2xlarge have room for that next to the other pods?
+
+Answer: 2Gi. The node has room.
+
+- The shipped image and config were measured on one host with rootless podman, at the manifest's limits and with the startup script from #146. The kubelet counts a container's working set, which is the memory in use less inactive file cache. It was 1,849 MiB when the scanner became ready on a first start, the same a minute later, and 1,852 MiB after 22 scans. Process memory alone was 1,798 MiB, close to the 1,760 to 1,788 MiB in #147.
+- The pods' memory requests came to about 14.9 GiB before this change and come to 16.4 GiB after it. vLLM's 10Gi is most of that. The sum renders every vendored chart with our values, and adds the pods that operators create, the web terminal and the EKS add-ons. Argo CD's chart is not vendored, and our values set no request for it, so it counts as zero.
+- The node has 32 GiB. At 110 pods the kubelet reserves 1,465 MiB and holds back 100 MiB for eviction, which leaves about 29 GiB for pods once the kernel has its share. About 13 GiB stays unrequested. Each agent a reader generates requests 384Mi of it, and a rolling update of LLM Guard needs a second 2Gi for a short time.
+- Many pods here request nothing, so the sum is lower than what the platform uses. The request does not change what LLM Guard uses. It changes what the scheduler counts, and how early the kubelet picks this pod when the node runs short.
+
+Decided by: hecaton's run on #157.
+
+What it changes: `requests.memory` goes from 512Mi to 2Gi, and the 3Gi limit stays. `tests/network/test_llm_guard_first_start.py` compares the loaded scanner's working set with the request in the E2E command. The node figures are worked out from the manifests and from AWS's and the charts' defaults. No cluster has run this. The publisher's manifest still requests 512Mi.

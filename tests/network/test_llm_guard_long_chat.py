@@ -68,11 +68,20 @@ def _container(manifest, name):
     return container
 
 
+def _memory(kind):
+    amount = _container(SCANNER_MANIFEST, "llm-guard")["resources"][kind]["memory"]
+    assert amount.endswith("Gi"), f"this test reads memory in Gi, and the manifest's {kind} has {amount}"
+    return int(amount.removesuffix("Gi")) * 2**30
+
+
 def memory_limit():
     """The manifest's memory limit for LLM Guard, in bytes."""
-    limit = _container(SCANNER_MANIFEST, "llm-guard")["resources"]["limits"]["memory"]
-    assert limit.endswith("Gi"), f"this test reads a limit in Gi, and the manifest has {limit}"
-    return int(limit.removesuffix("Gi")) * 2**30
+    return _memory("limits")
+
+
+def memory_request():
+    """The manifest's memory request for LLM Guard, in bytes."""
+    return _memory("requests")
 
 
 @contextlib.contextmanager
