@@ -46,8 +46,8 @@ CHECKS = [
     "platform-foundation-applications", "phase-1", "phase-2", "phase-3", "alertmanager-claim",
     "gitea-seed-job", "platform-ai-plane-applications", "phase-4", "phase-5", "phase-6",
     "page-135-route", "platform-self-service-applications", "applicationset-token",
-    "golden-path-form", "golden-path", "invoke-agent", "request-trace", "phase-7", "ship-audit",
-    "phase-8-audit",
+    "golden-path-form", "golden-path", "invoke-agent", "policy-reports", "request-trace", "phase-7",
+    "ship-audit", "phase-8-audit",
 ]
 # The publisher's scripts the run calls. Each stands in the clone as a call to the recorder.
 PUBLISHER_SCRIPTS = (
@@ -190,6 +190,12 @@ elif tool == "kubectl":
         print(json.dumps({{"status": {{"health": {{"status": "Healthy"}},
                                      "sync": {{"status": "OutOfSync" if out_of_sync else "Synced"}},
                                      "operationState": {{"phase": "Succeeded"}}}}}}))
+    elif "policyreport" in args:
+        with open(os.path.join(root, "calls")) as log:
+            restarted = any(" delete pod " in line for line in log)
+        silent = fail == "policy-reports" or (fail == "reports-silent" and not restarted)
+        kind = "Pod" if silent else "Agent"
+        print(json.dumps({{"items": [{{"scope": {{"kind": kind, "name": "incident-triage"}}}}]}}))
     elif "pvc" in args:
         print(json.dumps({{"items": [
             {{"metadata": {{"name": "prometheus-x"}}, "spec": {{"storageClassName": "gp3"}}, "status": {{"phase": "Bound"}}}},
@@ -469,6 +475,21 @@ def test_a_route_check_with_no_output_at_all_is_not_a_pass(check):
     assert result.returncode != 0
     assert _verdicts(result) == {**dict.fromkeys(CHECKS, "PASS"), "page-135-route": "FAIL"}
     assert len(check.calls("kubectl", "run", "route-check")) == 3
+
+
+def test_kyvernos_reports_controller_is_left_alone_while_it_reports(check):
+    assert check("run").returncode == 0
+    assert not check.calls("kubectl", "delete", "pod")
+
+
+def test_a_silent_reports_controller_is_restarted_as_the_publishers_readme_says(check):
+    """Kyverno 1.18.1 stops writing reports for good when the API server ends one watch."""
+    result = check("run", fail="reports-silent")
+    assert result.returncode == 0, result.stderr
+    restart, = check.calls("kubectl", "delete", "pod")
+    assert restart.endswith("-n kyverno delete pod -l app.kubernetes.io/component=reports-controller")
+    log = (next(check.evidence.iterdir()) / "policy-reports.log").read_text()
+    assert "restarting Kyverno's reports controller" in log
 
 
 def test_an_interrupted_run_tears_down_and_leaves_no_port_forward(check):

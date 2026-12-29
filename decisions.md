@@ -794,3 +794,20 @@ The guarded prompts get 90 seconds of curl time and the turn 240, as in the phas
 Decided by: hecaton's run on #150.
 
 What it changes: a smoke test of a healthy platform takes longer by one agent turn and the wait for its span, which can last 120 seconds. `tests/test_smoke_test.py` runs the script and the gates' helpers against one stand-in kubectl and compares what they send. No cluster has run this. The `agent_traffic` fixture still accepts any span with the attribute, and the publisher's smoke test still has both defects.
+
+## The second cluster run's four defects are fixed in the series, and page 239's query stays as printed (issue #128, question 4303)
+
+Date: 2026-12-29
+
+Question: the second cluster run of the patched publisher tree failed 3 of its 20 checks. Where does each fix go, and does the trace query change to the name kagent reports?
+
+Answer: four patches join the end of the series, and the printed query stays.
+
+- The trace name is changed in the collector. The coordinator's answer to question 4303 suggested `incident_triage` in the test, and asked whether the book prints the query. It does, on page 239, with `incident-triage`. A changed test would pass while a reader who types the page still finds nothing.
+- Kyverno's silence is upstream defect kyverno#17084, read in the v1.18.1 source and matched to the controller's log. The fix is not in any 1.18 release, and the publisher's `main` keeps the printed pins, so the tree documents a restart of the reports controller. A job that restarts it on a schedule would add a workload the book does not describe.
+- The live check does what that README says. It waits three minutes for a report that names the agent, and restarts the controller only if none appears. Its log says which happened, and prints Kyverno's own count of dropped reports first. The run now makes 21 checks.
+- `llm-guard-first-start-memory.patch`, `guard-fail-closed-message.patch` and `smoke-test-reads-the-pod-log.patch` stay out of the series. They belong to other issues, and none of the failed checks came from what they fix.
+
+Decided by: hecaton's run on #128, on the coordinator's answer to question 4303. Michael did not decide it.
+
+What it changes: the series is twenty-two patches and gives tree `722d4eec731d0da6631706dbe0b2b021bd311640`. The cluster run is escalated again for this tree. A rehearsal of the Kyverno fault on a local Kubernetes cluster did not happen, because the session's permission check refused the install.

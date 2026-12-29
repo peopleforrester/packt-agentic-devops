@@ -1,0 +1,76 @@
+From f8fdf815df9407d7010853c95257ed70a5ec1e52 Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Tue, 29 Dec 2026 10:21:20 +0100
+Subject: [PATCH] Say how to restart Kyverno's reports when they stop
+
+Kyverno 1.18.1 drops every background-scan report once the API server ends the
+watch it counts reports with, and logs nothing (kyverno#17084). On a cluster on
+2026-12-29 no PolicyReport covered an Agent for that reason. No 1.18 release
+carries the fix, so the self-service README and the test that waits for the
+report now give the restart.
+---
+ solution/platform/3-self-service/README.md | 16 ++++++++++++++++
+ tests/test_observability.py                |  6 +++++-
+ tests/test_policy_report_permissions.py    |  8 ++++++++
+ 3 files changed, 29 insertions(+), 1 deletion(-)
+
+diff --git a/solution/platform/3-self-service/README.md b/solution/platform/3-self-service/README.md
+index ec43c53..4717a5c 100644
+--- a/solution/platform/3-self-service/README.md
++++ b/solution/platform/3-self-service/README.md
+@@ -6,3 +6,19 @@ Built in Module 3. This plane turns the platform into a product: a developer req
+ - `applicationset.yaml`: watches the in-cluster Gitea for those generated repos and auto-creates an ArgoCD Application for each, so the new agent deploys through the same GitOps path as everything else.
+ 
+ Applied via the self-service App-of-Apps at `../0-bootstrap/self-service-app.yaml`.
++
++## If no policy report appears for the agent
++
++Kyverno 1.18.1 can stop writing policy reports without logging anything. Its reports controller keeps one watch open to count reports. When the Kubernetes API server ends that watch for good, which EKS can cause while it replaces a new cluster's control plane, the controller drops every new background-scan report until it restarts ([kyverno#17084](https://github.com/kyverno/kyverno/issues/17084)). Kyverno's 1.18 releases do not carry the fix.
++
++Check for a report that names the agent:
++
++```bash
++kubectl get policyreport -n kagent -o json | jq -r '.items[].scope | "\(.kind) \(.name)"'
++```
++
++If the agent is missing after a few minutes, restart the controller. It scans everything again when it starts:
++
++```bash
++kubectl -n kyverno delete pod -l app.kubernetes.io/component=reports-controller
++```
+diff --git a/tests/test_observability.py b/tests/test_observability.py
+index fa17715..12a6a9d 100644
+--- a/tests/test_observability.py
++++ b/tests/test_observability.py
+@@ -63,7 +63,11 @@ def test_every_policy_result_for_the_agent_passes(kubectl_json):
+             and report["scope"].get("name") == AGENT
+             for result in report.get("results", [])
+         ]
+-        assert found, f"no PolicyReport covers Agent {AGENT} yet"
++        assert found, (
++            f"no PolicyReport covers Agent {AGENT} yet. If none appears, Kyverno may have stopped "
++            "writing them, which it does not log: kubectl -n kyverno "
++            "delete pod -l app.kubernetes.io/component=reports-controller starts it again"
++        )
+         return found
+ 
+     failing = [
+diff --git a/tests/test_policy_report_permissions.py b/tests/test_policy_report_permissions.py
+index a2c94ae..9852d54 100644
+--- a/tests/test_policy_report_permissions.py
++++ b/tests/test_policy_report_permissions.py
+@@ -41,3 +41,11 @@ def test_the_reports_controller_may_read_every_custom_kind_a_policy_matches():
+     }
+     missing = {(group, kind) for group, kind in matched if (group, f"{kind.lower()}s") not in readable}
+     assert not missing, f"Kyverno cannot report on {missing}"
++
++
++def test_the_missing_report_message_names_the_restart_that_cures_it():
++    """Kyverno 1.18.1 stops writing reports without a log line, so the test has to say where to look."""
++    restart = "delete pod -l app.kubernetes.io/component=reports-controller"
++    for path in ("tests/test_observability.py", "solution/platform/3-self-service/README.md"):
++        with open(os.path.join(REPO_ROOT, path), encoding="utf-8") as handle:
++            assert restart in handle.read(), f"{path} does not give the restart"
+-- 
+2.47.3
+

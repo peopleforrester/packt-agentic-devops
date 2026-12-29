@@ -1,0 +1,103 @@
+From 760c13c8257c736add293a1ff63ceb64eb47786e Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Tue, 29 Dec 2026 10:21:20 +0100
+Subject: [PATCH] State the route defaults the API server fills in
+
+A generated service's Application stayed OutOfSync after every sync on a
+cluster on 2026-12-29, so both golden-path tests that ask for Synced failed.
+The skeleton's HTTPRoute left out group and kind on its parent, and group, kind
+and weight on its backend. The API server fills them in, and Argo CD then sees
+a difference from Git. The platform's own routes already state them.
+
+A test renders the skeleton and fails when the route leaves a default from the
+vendored HTTPRoute CRD unstated.
+---
+ .../skeleton/manifests/httproute.yaml         | 11 +++++-
+ tests/test_template_render.py                 | 39 +++++++++++++++++++
+ 2 files changed, 48 insertions(+), 2 deletions(-)
+
+diff --git a/solution/platform/3-self-service/agent-service/skeleton/manifests/httproute.yaml b/solution/platform/3-self-service/agent-service/skeleton/manifests/httproute.yaml
+index 82803c8..acb2127 100644
+--- a/solution/platform/3-self-service/agent-service/skeleton/manifests/httproute.yaml
++++ b/solution/platform/3-self-service/agent-service/skeleton/manifests/httproute.yaml
+@@ -24,8 +24,12 @@ metadata:
+   labels:
+     app.kubernetes.io/part-of: agentic-platform
+ spec:
++  # group, kind and weight are the API server's own defaults. Argo CD compares this file with the
++  # live route, so leaving one out keeps the Application OutOfSync after every sync.
+   parentRefs:
+-    - name: agentgateway-proxy
++    - group: gateway.networking.k8s.io
++      kind: Gateway
++      name: agentgateway-proxy
+       namespace: agentgateway
+   rules:
+     - matches:
+@@ -41,5 +45,8 @@ spec:
+               type: ReplacePrefixMatch
+               replacePrefixMatch: /
+       backendRefs:
+-        - name: ${{ values.name }}
++        - group: ""
++          kind: Service
++          name: ${{ values.name }}
+           port: 8080
++          weight: 1
+diff --git a/tests/test_template_render.py b/tests/test_template_render.py
+index 71a2d0b..af34f3f 100644
+--- a/tests/test_template_render.py
++++ b/tests/test_template_render.py
+@@ -9,6 +9,28 @@ import subprocess
+ import sys
+ from pathlib import Path
+ 
++import yaml
++
++from conftest import REPO_ROOT
++
++HTTPROUTE_CRD = Path(
++    REPO_ROOT, "solution", "platform", "2-ai-plane", "gateway-api", "manifests",
++    "gateway.networking.k8s.io_httproutes.yaml",
++)
++
++
++def _missing_defaults(schema, value, where):
++    """Every field the CRD would fill in under a value: its path and the default."""
++    if isinstance(value, list):
++        for index, item in enumerate(value):
++            yield from _missing_defaults(schema.get("items", {}), item, f"{where}[{index}]")
++    elif isinstance(value, dict):
++        for name, field in schema.get("properties", {}).items():
++            if name in value:
++                yield from _missing_defaults(field, value[name], f"{where}.{name}")
++            elif "default" in field:
++                yield f"{where}.{name}", field["default"]
++
+ 
+ def test_render_has_no_placeholders(rendered_dir: Path):
+     text = "\n".join(
+@@ -32,3 +54,20 @@ def test_generated_contract_tests_pass(rendered_dir: Path):
+         cwd=rendered_dir, capture_output=True, text=True, timeout=60,
+     )
+     assert re.search(r"^4 passed in ", result.stdout, re.M), result.stdout + result.stderr
++
++
++def test_generated_route_states_every_default_the_api_server_adds(rendered_dir: Path):
++    """Argo CD compares the route in Git with the one in the cluster.
++
++    A field the CRD fills in is missing from Git, so the Application stays OutOfSync after every
++    sync. That failed the golden-path tests on a cluster on 2026-12-29.
++    """
++    route = yaml.safe_load((rendered_dir / "manifests" / "httproute.yaml").read_text())
++    crd = yaml.safe_load(HTTPROUTE_CRD.read_text())
++    version = route["apiVersion"].split("/")[1]
++    (schema,) = [
++        v["schema"]["openAPIV3Schema"]["properties"]["spec"]
++        for v in crd["spec"]["versions"] if v["name"] == version
++    ]
++    missing = dict(_missing_defaults(schema, route["spec"], "spec"))
++    assert not missing, f"the generated route leaves these to the API server: {missing}"
+-- 
+2.47.3
+

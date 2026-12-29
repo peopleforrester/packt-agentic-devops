@@ -322,6 +322,38 @@ PY
     return 1
 }
 
+a_policy_report_names_the_agent() {
+    local reports
+    reports="$(kubectl_ get policyreport -n kagent -o json)" || return 1
+    jq -e --arg name "${SERVICE}" 'any(.items[]; .scope.kind == "Agent" and .scope.name == $name)' \
+        >/dev/null <<<"${reports}"
+}
+
+wait_for_a_policy_report() {
+    local tries
+    for (( tries = 0; tries < 36; tries++ )); do
+        a_policy_report_names_the_agent && return 0
+        sleep "$(( POLL < 5 ? POLL : 5 ))"
+    done
+    return 1
+}
+
+# What the publisher's 3-self-service/README.md tells a reader to do. Kyverno 1.18.1 drops every report
+# for good once the API server ends the watch it counts them with, and its breaker metrics are the only
+# sign of it. The log says which way this run went.
+policy_reports() {
+    if wait_for_a_policy_report; then
+        printf 'a report names the agent, and nothing was restarted\n'
+        return 0
+    fi
+    printf "no report names the agent, so restarting Kyverno's reports controller. Its breaker said:\n"
+    kubectl_ get --raw /api/v1/namespaces/kyverno/services/kyverno-reports-controller-metrics:8000/proxy/metrics \
+        | grep '^kyverno_breaker' || printf 'nothing that could be read\n'
+    kubectl_ -n kyverno delete pod -l app.kubernetes.io/component=reports-controller || return 1
+    wait_for_a_policy_report || { printf 'still no report names the agent\n'; return 1; }
+    printf 'a report names the agent after the restart\n'
+}
+
 check_foundation() {
     log "5/8 foundation plane, phases 1 to 3"
     wait_for_plane 1-foundation platform-foundation
@@ -352,6 +384,7 @@ check_golden_path() {
     # Page 195's port-forward, and the invocation the script's own header gives.
     check invoke-agent with_forward agentgateway svc/agentgateway-proxy "${GATEWAY_PORT}:80" \
         tree_ AGENTGATEWAY_HOST="localhost:${GATEWAY_PORT}" timeout --foreground 15m bash tests/invoke_agent.sh
+    check policy-reports policy_reports
     gate request-trace "${TRACE_TEST}"
     # After the form, because it asks for an Application the ApplicationSet generated.
     gate phase-7 "${GATES[6]}"

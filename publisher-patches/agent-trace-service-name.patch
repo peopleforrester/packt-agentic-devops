@@ -1,0 +1,79 @@
+From 8e1fad3326cbda963513cc0e313609571d7d02fa Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Tue, 29 Dec 2026 10:21:20 +0100
+Subject: [PATCH] Give an agent's trace the service name page 239 searches for
+
+kagent v0.9.9 reports an agent as service.name with its hyphens turned into
+underscores. On a cluster the trace for incident-triage was in Tempo as
+incident_triage, and the printed query found nothing. The collector now turns
+the underscores back on traces from the kagent namespace.
+---
+ .../opentelemetry-collector/application.yaml  | 13 +++++++++++-
+ tests/test_matches_print.py                   | 20 +++++++++++++++++++
+ 2 files changed, 32 insertions(+), 1 deletion(-)
+
+diff --git a/solution/platform/1-foundation/opentelemetry-collector/application.yaml b/solution/platform/1-foundation/opentelemetry-collector/application.yaml
+index 3cd7a93..96f8021 100644
+--- a/solution/platform/1-foundation/opentelemetry-collector/application.yaml
++++ b/solution/platform/1-foundation/opentelemetry-collector/application.yaml
+@@ -42,6 +42,17 @@ spec:
+             # IMDS) plus env is enough. Dropping eks avoids the CrashLoopBackOff.
+             resourcedetection:
+               detectors: [env, ec2]
++            # kagent reports an agent as service.name with each hyphen turned into an underscore, so
++            # incident-triage arrives as incident_triage. A Kubernetes name holds no underscore, so
++            # turning them back gives the agent's own name, which Chapter 9 searches Tempo for.
++            transform/agent_name:
++              error_mode: ignore
++              trace_statements:
++                - context: resource
++                  conditions:
++                    - attributes["service.namespace"] == "kagent"
++                  statements:
++                    - replace_pattern(attributes["service.name"], "_", "-")
+             # Copies the captured X-Request-ID header to `request.id`, the attribute Chapter 9
+             # searches Tempo for. The instrumentation records a header as a list, because a request
+             # may repeat it. The kagent Application turns the capture on for the agents.
+@@ -68,7 +79,7 @@ spec:
+             pipelines:
+               traces:
+                 receivers: [otlp]
+-                processors: [memory_limiter, resourcedetection, transform/request_id, batch]
++                processors: [memory_limiter, resourcedetection, transform/agent_name, transform/request_id, batch]
+                 exporters: [otlp/tempo]
+               # The agentgateway audit policy sends access logs here over OTLP. Without this
+               # entry the chart's default logs pipeline applies, whose only exporter is debug,
+diff --git a/tests/test_matches_print.py b/tests/test_matches_print.py
+index 877bda6..3d656bb 100644
+--- a/tests/test_matches_print.py
++++ b/tests/test_matches_print.py
+@@ -161,6 +161,26 @@ def test_the_request_identifier_reaches_the_span_attribute_the_book_queries():
+     assert statements == [f'set(attributes["request.id"], attributes["{captured}"][0])']
+ 
+ 
++def test_an_agent_trace_carries_the_service_name_the_book_queries():
++    """Page 239 searches Tempo for resource.service.name = "incident-triage".
++
++    kagent v0.9.9 reports an agent under its name with each hyphen turned into an underscore, so on
++    a cluster the trace was there as incident_triage and the printed query missed it. A Kubernetes
++    name cannot hold an underscore, so turning each one back gives the agent's own name.
++    """
++    collector = yaml.safe_load(open(os.path.join(
++        REPO_ROOT, "solution", "platform", "1-foundation", "opentelemetry-collector",
++        "application.yaml",
++    )))
++    config = collector["spec"]["source"]["helm"]["valuesObject"]["config"]
++    assert "transform/agent_name" in config["service"]["pipelines"]["traces"]["processors"]
++    assert config["processors"]["transform/agent_name"]["trace_statements"] == [{
++        "context": "resource",
++        "conditions": ['attributes["service.namespace"] == "kagent"'],
++        "statements": ['replace_pattern(attributes["service.name"], "_", "-")'],
++    }]
++
++
+ def test_a_generated_application_reads_the_address_the_book_prints():
+     """Page 232 expects http://gitea-http.gitea.svc:3000/agents/incident-triage.git.
+ 
+-- 
+2.47.3
+
