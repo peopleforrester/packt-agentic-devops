@@ -50,6 +50,10 @@ apply_configmap_from_file() {
 # Classic ELB (deprecated, and capped at 20 per region against a fleet need of 50). Terraform already
 # creates the Pod Identity association for kube-system/aws-load-balancer-controller, so no keys are
 # needed. Idempotent: the student's phase-1 App-of-Apps re-applies the same chart and adopts it.
+#
+# cert-manager does not exist yet, so Helm generates the webhook certificate here, and the Application
+# has cert-manager take over its Secret in phase 1. keepTLSSecret makes a second run of this script read
+# the certificate back from that Secret instead of generating another.
 bootstrap_lb_controller() {
     local cluster region vpc
     cluster="$(kubectl config current-context | sed 's|.*/||')"
@@ -69,6 +73,7 @@ bootstrap_lb_controller() {
         --set serviceAccount.create=true \
         --set serviceAccount.name=aws-load-balancer-controller \
         --set enableServiceMutatorWebhook=false \
+        --set keepTLSSecret=true \
         --wait --timeout 5m >&2
 }
 
