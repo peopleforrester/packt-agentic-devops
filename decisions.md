@@ -884,3 +884,19 @@ Answer: in `skeleton-quotes-form-values.patch`, which goes on after the series a
 Decided by: hecaton's run on #158.
 
 What it changes: the Errata section has 70 rows and the draft will have 72. packt-b41697#85 carries the three rows for the draft. The errata patch now also waits for this one to land, because its rows say the repository quotes the values. `tests/test_publisher_patches.py` fails if a printed line the patch changes has no row.
+
+## The publisher's smoke test gets its agent turn in a patch of its own (issue #160)
+
+Date: 2026-12-29
+
+Question: the publisher's smoke test has the two defects #150 fixed here. Does the fix join `smoke-test-reads-the-pod-log.patch`, and does it carry over unchanged?
+
+Answer: it is a separate patch, `smoke-test-drives-an-agent-turn.patch`, which goes on after that one. #149 and #142 are finished in the earlier patch, which also does what #152 asks for.
+
+- It stays out of the series, so the tree the cluster run tests does not change.
+- The Tempo search asks for `invoke_agent`, as it does here. The v1.3.0 source of agentgateway writes `gen_ai.operation.name` on its own spans, so a search for any value could pass on the guarded prompts alone.
+- The publisher's phase gates sent the turn from inside a fixture. The patch moves it into `drive_agent_turn` in `tests/conftest.py`, as here, so a test can compare the script's request with the gates' own. The request does not change.
+
+Decided by: hecaton's run on #160.
+
+What it changes: the publisher's smoke test takes longer by one agent turn and the wait for its span. Its tests use a stand-in kubectl. No cluster has run it.

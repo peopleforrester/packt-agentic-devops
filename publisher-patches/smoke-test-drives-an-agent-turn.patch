@@ -1,0 +1,337 @@
+From b007d6117d391417305c3b337577c602e2d6261d Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Tue, 29 Dec 2026 11:47:13 +0100
+Subject: [PATCH] Give the smoke test's guarded prompts 90 seconds and its
+ trace check an agent turn
+
+The guarded prompts had 20 seconds of curl time, which is what the first
+completion on a cold model takes before the guard scans anything. They now
+have the 90 the Phase 5 gate gives the same requests.
+
+The Tempo check read whatever traces were already there. It now drives the
+agent turn the phase gates drive and searches for up to 120 seconds for an
+invoke_agent span no older than that turn. The spans agentgateway records for
+the guarded prompts do not count.
+
+The turn moves out of the agent_traffic fixture into a function, so a test can
+compare what the script sends with what the gates send.
+---
+ scripts/smoke-test.sh    |  56 +++++++++++++++++----
+ tests/conftest.py        |  24 +++++----
+ tests/test_smoke_test.py | 106 +++++++++++++++++++++++++++++++++++----
+ 3 files changed, 156 insertions(+), 30 deletions(-)
+
+diff --git a/scripts/smoke-test.sh b/scripts/smoke-test.sh
+index 97383a1..9ce87b4 100755
+--- a/scripts/smoke-test.sh
++++ b/scripts/smoke-test.sh
+@@ -5,6 +5,8 @@ set -euo pipefail
+ 
+ KUBECONFIG_FILE="${KUBECONFIG_FILE:-}"
+ EXPECTED_CONTEXT="${EXPECTED_CONTEXT:-}"
++# Seconds the agent turn's span may take to reach Tempo once the turn has been answered.
++SPAN_TIMEOUT="${SPAN_TIMEOUT:-120}"
+ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ 
+ FAILURES=0
+@@ -34,12 +36,14 @@ guard_context() {
+ # Run a one-shot curl inside the cluster and print its pod's log: "<body>\n<http_code>".
+ # The pod runs detached and its log is read once it has finished. `kubectl run --rm -i` attaches to
+ # the pod instead, and a curl that finishes quickly races that attach and can lose its output.
++# curl gets 20 seconds unless the caller passes its own -m, because curl takes the last one. The pod
++# gets 120 checks a second apart unless the caller sets CURL_POD_CHECKS.
+ incluster_curl() {
+-    local url="$1" pod phase="" tries rc=0; shift
++    local url="$1" pod phase="" tries checks="${CURL_POD_CHECKS:-120}" rc=0; shift
+     pod="smoke-curl-$$-${RANDOM}"
+     kc run "${pod}" --restart=Never --image=curlimages/curl:8.12.1 \
+         --command -- curl -sS -m 20 -o - -w '\n%{http_code}\n' "$@" "${url}" >/dev/null || return 1
+-    for (( tries = 0; tries < 120; tries++ )); do
++    for (( tries = 0; tries < checks; tries++ )); do
+         phase="$(kc get pod "${pod}" -o jsonpath='{.status.phase}')" || phase="unreadable"
+         [[ "${phase}" != Succeeded && "${phase}" != Failed ]] || break
+         sleep 1
+@@ -91,7 +95,8 @@ check_guarded_inference() {
+     local url kind resp reason
+     url="$(python3 "${SCRIPT_DIR}/guard_verdict.py" url)"
+     for kind in benign injection; do
+-        resp="$(incluster_curl "${url}" -X POST -H 'Content-Type: application/json' \
++        # The first completion on a cold model took 20 seconds before the guard scanned anything.
++        resp="$(incluster_curl "${url}" -m 90 -X POST -H 'Content-Type: application/json' \
+             --data "$(python3 "${SCRIPT_DIR}/guard_verdict.py" payload "${kind}")" || true)"
+         if reason="$(printf '%s' "${resp}" | python3 "${SCRIPT_DIR}/guard_verdict.py" judge "${kind}")"; then
+             pass "guarded inference (${kind}): ${reason}"
+@@ -101,18 +106,47 @@ check_guarded_inference() {
+     done
+ }
+ 
++drive_agent_turn() {
++    # The turn drive_agent_turn in tests/conftest.py sends for the phase gates' trace tests. A test
++    # fails if the two differ.
++    CURL_POD_CHECKS=300 incluster_curl 'http://platform-helper.kagent.svc:8080/' -m 240 \
++        -X POST -H 'Content-Type: application/json' \
++        --data '{"jsonrpc": "2.0", "id": "m-trace-probe", "method": "message/send", "params": {"message": {"role": "user", "messageId": "m-trace-probe", "kind": "message", "parts": [{"kind": "text", "text": "Call the echo tool with text trace-probe."}]}}}'
++}
++
+ check_tempo_ai_spans() {
+-    # Tempo HTTP API on 3200. Look for a gen_ai span via TraceQL, by attribute: a span is named for
+-    # its operation and target (invoke_agent platform_helper), so none has a gen_ai name.
++    # Drive one agent turn, then search Tempo (HTTP API on 3200) until the turn's span is there. The
++    # search is by attribute: a span is named for its operation and target (invoke_agent
++    # platform_helper), so none has a gen_ai name. It asks for the agent's own operation because
++    # agentgateway records a gen_ai span for each guarded prompt above, and it starts at the turn so
++    # that an earlier turn's trace does not count.
+     local url='http://tempo.observability.svc:3200/api/search'
+-    local resp code
+-    resp="$(incluster_curl "${url}" --get --data-urlencode 'q={ span.gen_ai.operation.name != "" }' || true)"
++    local start resp code deadline
++    start="$(date +%s)"
++    log "WAIT  one agent turn, up to 240s"
++    resp="$(drive_agent_turn || true)"
+     code="$(printf '%s' "${resp}" | tail -n1)"
+-    if [[ "${code}" == "200" && "${resp}" == *"traceID"* ]]; then
+-        pass "tempo: AI-plane (gen_ai) spans present"
+-    else
+-        fail "tempo: no gen_ai spans returned (code ${code:-n/a})"
++    if [[ "${code}" != "200" ]]; then
++        fail "tempo: the agent turn that should produce spans was not answered (code ${code:-n/a})"
++        return
+     fi
++
++    log "WAIT  the agent turn's span in Tempo, up to ${SPAN_TIMEOUT}s"
++    deadline=$((SECONDS + SPAN_TIMEOUT))
++    while true; do
++        # Tempo refuses a start without an end. An hour ahead covers a slow local clock.
++        resp="$(incluster_curl "${url}" --get \
++            --data-urlencode 'q={ span.gen_ai.operation.name = "invoke_agent" }' \
++            --data-urlencode "start=${start}" --data-urlencode "end=$((start + 3600))" || true)"
++        code="$(printf '%s' "${resp}" | tail -n1)"
++        if [[ "${code}" == "200" && "${resp}" == *"traceID"* ]]; then
++            pass "tempo: the agent turn's gen_ai span arrived"
++            return
++        fi
++        ((SECONDS < deadline)) || break
++        sleep 5
++    done
++    fail "tempo: no gen_ai span from the agent turn within ${SPAN_TIMEOUT}s (code ${code:-n/a})"
+ }
+ 
+ main() {
+diff --git a/tests/conftest.py b/tests/conftest.py
+index 83eaf61..89f52a5 100644
+--- a/tests/conftest.py
++++ b/tests/conftest.py
+@@ -134,6 +134,20 @@ def _a2a_message(text, message_id):
+     })
+ 
+ 
++def drive_agent_turn():
++    """Ask the reference agent to use its echo tool once.
++
++    The text is lower case because the prompt guard scans the tool's answer too, and LLM Guard's
++    classifier calls "Echo: TRACE-PROBE" an injection. It passes "Echo: trace-probe".
++    """
++    return incluster_curl(
++        AGENT_A2A_URL,
++        "-X", "POST", "-H", "Content-Type: application/json",
++        "--data", _a2a_message("Call the echo tool with text trace-probe.", "m-trace-probe"),
++        "-m", "240", ns="kagent", timeout=300,
++    )
++
++
+ @pytest.fixture(scope="session")
+ def agent_traffic():
+     """Drive one real agent turn, then wait for its spans to reach Tempo.
+@@ -146,16 +160,8 @@ def agent_traffic():
+ 
+     A test that asserts on telemetry has to produce the telemetry. This asks the agent to use a
+     tool, so the turn generates the agent span, the model span and the tool span together.
+-
+-    The text is lower case because the prompt guard scans the tool's answer too, and LLM Guard's
+-    classifier calls "Echo: TRACE-PROBE" an injection. It passes "Echo: trace-probe".
+     """
+-    incluster_curl(
+-        AGENT_A2A_URL,
+-        "-X", "POST", "-H", "Content-Type: application/json",
+-        "--data", _a2a_message("Call the echo tool with text trace-probe.", "m-trace-probe"),
+-        "-m", "240", ns="kagent", timeout=300,
+-    )
++    drive_agent_turn()
+ 
+     # Wait for invoke_agent specifically, not for any gen_ai span. invoke_agent is the root of the
+     # turn: it wraps everything else, so it is the last span to close and the last to be exported.
+diff --git a/tests/test_smoke_test.py b/tests/test_smoke_test.py
+index e32ffbd..b99b277 100644
+--- a/tests/test_smoke_test.py
++++ b/tests/test_smoke_test.py
+@@ -4,9 +4,12 @@ import json
+ import os
+ import subprocess
+ import sys
++import time
+ 
+ import pytest
+ 
++import conftest
++import test_phase_5_agent_runtime as phase_5_gate
+ from conftest import REPO_ROOT
+ 
+ sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+@@ -15,6 +18,10 @@ from guard_verdict import INJECTION_PROMPT, VERDICT_MARKER
+ 
+ # Answers as a healthy cluster does when curl finishes before anything can attach: a run that
+ # attaches prints nothing, and the pod's output is in its log.
++#
++# Tempo already holds an older agent turn and the gateway's own gen_ai spans, so it answers any search
++# that is not limited to invoke_agent spans since a start time. The turn the script drives is found
++# from the second search after it, unless $STUB_DIR/untraced exists.
+ KUBECTL = """#!/bin/sh
+ shift 2  # --kubeconfig <file>
+ echo "$*" >>"$STUB_DIR/calls"
+@@ -24,7 +31,7 @@ case "$*" in
+     "get applicationset "*) echo applicationset.argoproj.io/agent-services ;;
+     "get agents.kagent.dev "*) echo agent.kagent.dev/platform-helper ;;
+     "run smoke-bad "*) exit 1 ;;
+-    "run smoke-curl-"*) echo "$*" >"$STUB_DIR/$2.request" ;;
++    "run "*-curl-*) printf '%s\\n' "$@" >"$STUB_DIR/$2.request" ;;
+     "get pod "*)
+         if [ -f "$STUB_DIR/$3.asked" ]; then cat "$STUB_DIR/phase"; else printf Pending; fi
+         touch "$STUB_DIR/$3.asked" ;;
+@@ -32,6 +39,14 @@ case "$*" in
+         case "$(cat "$STUB_DIR/$2.request")" in
+             *"$INJECTION"*) cat "$STUB_DIR/injection" ;;
+             *chat/completions*) cat "$STUB_DIR/benign" ;;
++            *platform-helper.kagent*) date +%s >"$STUB_DIR/turn"; cat "$STUB_DIR/agent" ;;
++            *'"invoke_agent"'*start=*end=*api/search*)
++                if [ -f "$STUB_DIR/searched" ] && [ ! -f "$STUB_DIR/untraced" ]; then
++                    cat "$STUB_DIR/tempo"
++                else
++                    printf '{"traces": []}\\n200\\n'
++                fi
++                if [ -f "$STUB_DIR/turn" ]; then touch "$STUB_DIR/searched"; fi ;;
+             *api/search*) cat "$STUB_DIR/tempo" ;;
+         esac ;;
+     "delete pod "*) echo "pod \\"$3\\" deleted from default namespace" ;;
+@@ -51,15 +66,17 @@ def smoke(tmp_path):
+     completion = {"choices": [{"message": {"role": "assistant", "content": "It runs agents."}}]}
+     (tmp_path / "benign").write_text(json.dumps(completion) + "\n200\n")
+     (tmp_path / "injection").write_text(json.dumps({"scanners": {VERDICT_MARKER: 1.0}}) + "\n403\n")
++    (tmp_path / "agent").write_text('{"jsonrpc": "2.0", "result": {"kind": "task"}}\n200\n')
+     (tmp_path / "tempo").write_text('{"traces": [{"traceID": "1"}]}\n200\n')
+ 
+-    def run():
++    def run(**env):
+         result = subprocess.run(
+             ["bash", os.path.join(REPO_ROOT, "scripts", "smoke-test.sh")],
+             capture_output=True, text=True, timeout=60,
+             env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+                  "STUB_DIR": str(tmp_path), "INJECTION": INJECTION_PROMPT,
+-                 "KUBECONFIG_FILE": str(tmp_path / "kubeconfig"), "EXPECTED_CONTEXT": "smoke"},
++                 "KUBECONFIG_FILE": str(tmp_path / "kubeconfig"), "EXPECTED_CONTEXT": "smoke",
++                 **env},
+         )
+         return result, (tmp_path / "calls").read_text().splitlines()
+ 
+@@ -70,23 +87,92 @@ def _pods(calls, verb):
+     return [c.split()[len(verb.split())] for c in calls if c.startswith(f"{verb} smoke-curl-")]
+ 
+ 
++def _request(directory, pod):
++    """What a pod's curl was asked for: (url, seconds allowed, body)."""
++    args = (directory / f"{pod}.request").read_text().splitlines()
++    command = args[args.index("--") + 1:]
++    last = dict(zip(command, command[1:]))  # curl takes the last -m, and so does dict
++    (url,) = [arg for arg in command if arg.startswith("http")]
++    return url, last["-m"], json.loads(last["--data"]) if "--data" in last else None
++
++
++@pytest.fixture
++def gate_request(smoke, tmp_path, monkeypatch):
++    """Call a phase gate helper against the stand-in, and return the one request it made."""
++    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
++    monkeypatch.setenv("STUB_DIR", str(tmp_path))
++    monkeypatch.setenv("INJECTION", INJECTION_PROMPT)
++    monkeypatch.setattr(conftest, "KUBECONFIG_FILE", str(tmp_path / "kubeconfig"))
++    monkeypatch.setattr(conftest.time, "sleep", lambda seconds: None)
++
++    def request(helper, *args):
++        before = set(tmp_path.glob("phasetest-curl-*.request"))
++        helper(*args)
++        (made,) = set(tmp_path.glob("phasetest-curl-*.request")) - before
++        return _request(tmp_path, made.stem)
++
++    return request
++
++
+ def test_each_answer_comes_from_a_finished_pods_log(smoke):
+     result, calls = smoke()
+     assert result.returncode == 0, result.stderr
+     assert "smoke test PASSED" in result.stderr
+     created = _pods(calls, "run")
+-    assert len(set(created)) == 3, "two guarded prompts and the Tempo query, each in its own pod"
++    assert len(created) == 5, "two guarded prompts, the agent turn and two Tempo searches"
++    assert len(set(created)) == 5, "each request has its own pod"
+     assert _pods(calls, "logs") == created
+     assert _pods(calls, "delete pod") == created
+ 
+ 
+-def test_the_tempo_check_matches_the_operation_name_attribute(smoke):
+-    # A span is named for its operation and target, such as `invoke_agent platform_helper`. A search
+-    # for spans named `gen_ai.*` finds none on any cluster.
++def test_each_guarded_prompt_gets_the_time_the_phase_5_gate_gives_it(smoke, tmp_path, gate_request):
++    """The first completion on a cold model took 20 seconds, which was all the smoke test allowed."""
++    _, calls = smoke()
++    sent = [_request(tmp_path, pod) for pod in _pods(calls, "run")[:2]]
++    assert sent == [
++        gate_request(phase_5_gate._guarded_completion, prompt)
++        for prompt in (phase_5_gate.BENIGN_PROMPT, phase_5_gate.INJECTION_PROMPT)
++    ]
++
++
++def test_the_smoke_test_drives_the_turn_the_phase_gates_drive(smoke, tmp_path, gate_request):
++    _, calls = smoke()
++    turn = _request(tmp_path, _pods(calls, "run")[2])
++    assert turn == gate_request(conftest.drive_agent_turn)
++
++
++def test_the_tempo_check_waits_for_the_turns_own_span(smoke, tmp_path):
++    """The first search finds nothing, although an older turn and the gateway's spans are in Tempo.
++
++    The search is by attribute. A span is named for its operation and target, such as
++    `invoke_agent platform_helper`, so a search for spans named `gen_ai.*` finds none.
++    """
++    began = int(time.time())
++    result, calls = smoke()
++    assert "PASS  tempo" in result.stderr, result.stderr
++    searches = [(tmp_path / f"{pod}.request").read_text().splitlines()
++                for pod in _pods(calls, "run")[3:]]
++    assert len(searches) == 2
++    for search in searches:
++        assert "http://tempo.observability.svc:3200/api/search" in search
++        assert 'q={ span.gen_ai.operation.name = "invoke_agent" }' in search
++        (start,) = [int(arg[len("start="):]) for arg in search if arg.startswith("start=")]
++        assert began <= start <= int((tmp_path / "turn").read_text())
++
++
++def test_a_turn_that_leaves_no_span_fails_the_tempo_check(smoke, tmp_path):
++    (tmp_path / "untraced").touch()
++    result, _ = smoke(SPAN_TIMEOUT="0")
++    assert result.returncode == 1
++    assert "FAIL  tempo: no gen_ai span from the agent turn within 0s (code 200)" in result.stderr
++
++
++def test_an_agent_that_does_not_answer_fails_the_tempo_check(smoke, tmp_path):
++    (tmp_path / "agent").write_text("curl: (28) Operation timed out\n\n000\n")
+     result, calls = smoke()
+-    (search,) = [c for c in calls if "/api/search" in c]
+-    assert 'q={ span.gen_ai.operation.name != "" }' in search
+-    assert "PASS  tempo" in result.stderr
++    assert result.returncode == 1
++    assert "FAIL  tempo: the agent turn that should produce spans was not answered" in result.stderr
++    assert len(_pods(calls, "run")) == 3, "there is no span to search for"
+ 
+ 
+ def test_a_failed_curl_is_reported_from_its_log(smoke, tmp_path):
+-- 
+2.47.3
+
