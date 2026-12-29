@@ -1,4 +1,4 @@
-From 5d12a9ed1452a338f7560494e39ff7b0b8151fef Mon Sep 17 00:00:00 2001
+From a7fbbd48481ee1641292348742adc609d40c50ad Mon Sep 17 00:00:00 2001
 From: hecaton <hecaton@localhost>
 Date: Mon, 28 Dec 2026 04:51:09 +0100
 Subject: [PATCH] Finish the prompt library for Chapters 4 and 5, and add the
@@ -10,7 +10,7 @@ written as read-only checks and the phase tests because Chapter 3's cascade
 already deploys both planes, and it names Claude Code throughout. The README
 says the book builds the platform with Claude Code and where the prompts are.
 
-The README also gains an Errata section: 67 corrections to the first
+The README also gains an Errata section: 70 corrections to the first
 edition by chapter and page, and how to report another one.
 
 The errata quote the printed book, including two file names and one line of
@@ -18,14 +18,14 @@ test output that match no path here, and the audit hook's printed fallback
 identity. The path and vocabulary checks exempt those exact quotes in the
 README and nothing else.
 ---
- README.md                       | 133 ++++++++++++++++++++++++++
+ README.md                       | 136 +++++++++++++++++++++++++++
  prompts/prompt-library.md       | 162 +++++++++++++++++++++++++++-----
  tests/test_no_dangling_paths.py |  11 ++-
  tests/test_no_leaked_context.py |   9 ++
- 4 files changed, 290 insertions(+), 25 deletions(-)
+ 4 files changed, 293 insertions(+), 25 deletions(-)
 
 diff --git a/README.md b/README.md
-index 9c0fa49..9c1cbad 100644
+index 9c0fa49..c4756e4 100644
 --- a/README.md
 +++ b/README.md
 @@ -116,6 +116,11 @@ You need an EKS cluster, an agentic CLI on your own plan, and the prerequisites
@@ -40,7 +40,7 @@ index 9c0fa49..9c1cbad 100644
  Each phase has a test that tells you whether it actually landed, in [`tests/`](tests), named for the
  phase it gates. Run `pytest` for the checks that need no cluster; set `KUBECONFIG_FILE` and
  `EXPECTED_CONTEXT` for the ones that do. Those two variables are deliberate: nothing here reads your
-@@ -152,6 +157,134 @@ Where something is broken or unfinished, it is labelled at the point it matters
+@@ -152,6 +157,137 @@ Where something is broken or unfinished, it is labelled at the point it matters
  collected in a status page. Tempo keeps no volume and says so in its own manifest; the prompt-guard
  annotation the policy requires does not produce the traces and says so where it is set.
  
@@ -156,6 +156,9 @@ index 9c0fa49..9c1cbad 100644
 +| 213 | "including the idea that an Agent CRD automatically gives us a same-named Kubernetes Service" | "including the port the workshop route used to reach each agent's own Service". The kagent controller does create a same-named Service, as the chapter shows on page 224. | output or wording |
 +| 218 | "Filtering on the manifests directory keeps the generator honest without requiring a file the template does not write. Argo CD reads every manifest in that directory." | The template does write `manifests/kustomization.yaml`. "`manifests/kustomization.yaml` names the manifests Argo CD applies, so a file added to `manifests/` changes nothing until it is listed there." | output or wording |
 +| 222 | `catalogInfoPath: /catalog-info.yaml` | `catalogInfoPath: catalog-info.yaml`, with no leading slash. The publish step returns an address that ends in `/src/branch/main/`, and Backstage resolves a path with a leading slash from the root of the repository, which drops the branch. The register step then fails with a 400 after the repository has been published. The repository's `solution/platform/3-self-service/agent-service/template.yaml` has the corrected path. | breaks a step |
++| 223, 225, 226 | `name: ${{ values.name }}` in the Agent, the route and the route's backend, and `app.kubernetes.io/name: ${{ values.name }}` in the Agent's labels | `name: ${{ values.name \| dump }}` in all three places, and `app.kubernetes.io/name: ${{ values.name \| dump }}`. Page 216's form accepts names such as `true` and `null`, which unquoted YAML does not read as text. The `dump` filter writes the name in quotes. The repository's skeleton does this in `catalog-info.yaml` and in `manifests/`. | breaks a step |
++| 223 | `modelConfig: ${{ values.modelRoute }}` | `modelConfig: ${{ values.modelRoute \| dump }}`. The printed line works, because page 217's form offers only `vllm-qwen3`. The repository's form takes any text and calls the field `modelConfig`, so its `manifests/agent.yaml` has `${{ values.modelConfig \| dump }}`. | clarification |
++| 223 | `systemMessage: >-`, then `You are ${{ values.name }}. ${{ values.purpose }}` and `Operate read-only. Cite evidence and escalate uncertainty.` on lines of their own | One line: `systemMessage: ${{ ("You are " + values.name + ". " + values.purpose + "\nOperate read-only. Cite evidence and escalate uncertainty.") \| dump }}`. Backstage pastes the purpose in as plain text, so the second line of a longer purpose starts at the left margin and `agent.yaml` no longer parses. This is the quoting defect page 227 tells you to test for. The `dump` filter writes the whole message as one quoted string and keeps its line breaks. The repository's `manifests/agent.yaml` does the same with its own form's text. | breaks a step |
 +| 231 | "a repository qualifies only when it contains the exact Kustomize entry point expected by Argo CD" | "a repository qualifies only when it contains the `manifests` directory that Argo CD syncs" | output or wording |
 +| 232 | 'The phrase "contains a Kustomization" is not enough.' | 'The phrase "contains a manifests directory" is not enough.' | output or wording |
 +| 232 | `kubectl get application -n Argo CD \` | `kubectl get application -n argocd \` | breaks a step |

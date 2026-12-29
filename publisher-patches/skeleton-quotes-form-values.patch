@@ -1,0 +1,288 @@
+From 56743a15d32be54f16fa3389a7be6861e0a511f8 Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Tue, 29 Dec 2026 11:20:45 +0100
+Subject: [PATCH] Quote the form values in the agent-service skeleton
+
+Backstage pastes a form value into the skeleton as plain text. A system
+message of two lines, or a description such as "Triage: incidents", gave a
+generated repository whose YAML does not parse, and a blank description
+became a null, which the catalog refuses.
+
+Each value in the skeleton's YAML files now goes through nunjucks' dump
+filter, which writes it as a quoted JSON string. The tests render the
+skeleton with such values, and the renderer in tests/conftest.py knows the
+two filters.
+---
+ .../agent-service/skeleton/catalog-info.yaml  |  8 +--
+ .../skeleton/manifests/agent.yaml             |  8 +--
+ .../skeleton/manifests/httproute.yaml         |  4 +-
+ .../skeleton/manifests/kustomization.yaml     |  2 +-
+ .../agent-service/template.yaml               |  3 +
+ tests/conftest.py                             | 72 +++++++++++++------
+ tests/test_template_render.py                 | 57 ++++++++++++++-
+ 7 files changed, 120 insertions(+), 34 deletions(-)
+
+diff --git a/solution/platform/3-self-service/agent-service/skeleton/catalog-info.yaml b/solution/platform/3-self-service/agent-service/skeleton/catalog-info.yaml
+index 750ffc5..fac1051 100644
+--- a/solution/platform/3-self-service/agent-service/skeleton/catalog-info.yaml
++++ b/solution/platform/3-self-service/agent-service/skeleton/catalog-info.yaml
+@@ -1,11 +1,11 @@
+ apiVersion: backstage.io/v1alpha1
+ kind: Component
+ metadata:
+-  name: ${{ values.name }}
+-  description: ${{ values.description }}
++  name: ${{ values.name | dump }}
++  description: ${{ values.description | default("") | dump }}
+   annotations:
+-    argocd/app-name: ${{ values.name }}
++    argocd/app-name: ${{ values.name | dump }}
+ spec:
+   type: service
+   lifecycle: experimental
+-  owner: ${{ values.owner }}
++  owner: ${{ values.owner | dump }}
+diff --git a/solution/platform/3-self-service/agent-service/skeleton/manifests/agent.yaml b/solution/platform/3-self-service/agent-service/skeleton/manifests/agent.yaml
+index f968eee..4a91108 100644
+--- a/solution/platform/3-self-service/agent-service/skeleton/manifests/agent.yaml
++++ b/solution/platform/3-self-service/agent-service/skeleton/manifests/agent.yaml
+@@ -3,7 +3,7 @@
+ apiVersion: kagent.dev/v1alpha2
+ kind: Agent
+ metadata:
+-  name: ${{ values.name }}
++  name: ${{ values.name | dump }}
+   namespace: kagent
+   labels:
+     app.kubernetes.io/part-of: agentic-platform
+@@ -13,7 +13,5 @@ metadata:
+ spec:
+   type: Declarative
+   declarative:
+-    modelConfig: ${{ values.modelConfig }}
+-    systemMessage: |
+-      ${{ values.systemMessage }}
+-      Operate read-only. Cite evidence and escalate uncertainty.
++    modelConfig: ${{ values.modelConfig | dump }}
++    systemMessage: ${{ (values.systemMessage + "\nOperate read-only. Cite evidence and escalate uncertainty.") | dump }}
+diff --git a/solution/platform/3-self-service/agent-service/skeleton/manifests/httproute.yaml b/solution/platform/3-self-service/agent-service/skeleton/manifests/httproute.yaml
+index acb2127..dc3e3d3 100644
+--- a/solution/platform/3-self-service/agent-service/skeleton/manifests/httproute.yaml
++++ b/solution/platform/3-self-service/agent-service/skeleton/manifests/httproute.yaml
+@@ -19,7 +19,7 @@
+ apiVersion: gateway.networking.k8s.io/v1
+ kind: HTTPRoute
+ metadata:
+-  name: ${{ values.name }}
++  name: ${{ values.name | dump }}
+   namespace: kagent
+   labels:
+     app.kubernetes.io/part-of: agentic-platform
+@@ -47,6 +47,6 @@ spec:
+       backendRefs:
+         - group: ""
+           kind: Service
+-          name: ${{ values.name }}
++          name: ${{ values.name | dump }}
+           port: 8080
+           weight: 1
+diff --git a/solution/platform/3-self-service/agent-service/skeleton/manifests/kustomization.yaml b/solution/platform/3-self-service/agent-service/skeleton/manifests/kustomization.yaml
+index 1ba270d..8bb3cb0 100644
+--- a/solution/platform/3-self-service/agent-service/skeleton/manifests/kustomization.yaml
++++ b/solution/platform/3-self-service/agent-service/skeleton/manifests/kustomization.yaml
+@@ -15,6 +15,6 @@ resources:
+ # Every resource the scaffolder generates carries these, so the platform can find a service by the
+ # template that made it. The contract test asserts they survive generation.
+ commonLabels:
+-  app.kubernetes.io/name: ${{ values.name }}
++  app.kubernetes.io/name: ${{ values.name | dump }}
+   app.kubernetes.io/part-of: agent-service
+   agentic-platform.io/generated-by: agent-service-template
+diff --git a/solution/platform/3-self-service/agent-service/template.yaml b/solution/platform/3-self-service/agent-service/template.yaml
+index 7b3d0af..0277594 100644
+--- a/solution/platform/3-self-service/agent-service/template.yaml
++++ b/solution/platform/3-self-service/agent-service/template.yaml
+@@ -78,6 +78,9 @@ spec:
+       action: fetch:template
+       input:
+         url: ./skeleton
++        # The skeleton's YAML files put each value through `dump`, which writes it as a quoted JSON
++        # string. Backstage pastes in plain text otherwise, and a colon or a second line breaks the
++        # file.
+         values:
+           name: ${{ parameters.name }}
+           description: ${{ parameters.description }}
+diff --git a/tests/conftest.py b/tests/conftest.py
+index 83eaf61..c136cf0 100644
+--- a/tests/conftest.py
++++ b/tests/conftest.py
+@@ -194,18 +194,61 @@ GOLDEN_PATH_PARAMETERS = {
+     "modelConfig": "vllm-qwen3",
+ }
+ AGENT_SERVICE = os.path.join(REPO_ROOT, "solution", "platform", "3-self-service", "agent-service")
+-_SCAFFOLDER_EXPRESSION = re.compile(r"\$\{\{\s*(\w+)\.(\w+)\s*\}\}")
++# One form field, alone or with text added as `(values.name + "text")`, then its filters.
++_SCAFFOLDER_EXPRESSION = re.compile(
++    r'\$\{\{\s*(?:(\w+)\.(\w+)|\(\s*(\w+)\.(\w+)\s*\+\s*("(?:[^"\\]|\\.)*")\s*\))'
++    r"((?:\s*\|[^|}]+)*)\s*\}\}"
++)
++# None stands for a field the form left blank, which Backstage passes on as undefined. Nunjucks'
++# `dump` is JSON.stringify, and it prints nothing for undefined.
++_SCAFFOLDER_FILTERS = {
++    'default("")': lambda value: "" if value is None else value,
++    "dump": lambda value: None if value is None else json.dumps(value, ensure_ascii=False),
++}
+ 
+ 
+ def _render(text, scope, values):
+-    """Substitute `scope.name` expressions, the only kind this template uses.
++    """Substitute `scope.name` expressions with the filters above, the only kind this template uses.
+ 
+     Any other expression is left as it stands, so the placeholder test reports it. A name the
+     template does not define raises KeyError.
+     """
+-    return _SCAFFOLDER_EXPRESSION.sub(
+-        lambda match: values[match[2]] if match[1] == scope else match[0], text
+-    )
++    def fill(match):
++        filters = [name.strip() for name in match[6].split("|")[1:]]
++        if (match[1] or match[3]) != scope or not _SCAFFOLDER_FILTERS.keys() >= set(filters):
++            return match[0]
++        value = values[match[2] or match[4]]
++        if match[5]:
++            value += json.loads(match[5])
++        for name in filters:
++            value = _SCAFFOLDER_FILTERS[name](value)
++        return "" if value is None else value
++
++    return _SCAFFOLDER_EXPRESSION.sub(fill, text)
++
++
++def render_agent_service(out, **form):
++    """Write the generated repository to `out`, the way the template's fetch step renders it.
++
++    `form` replaces fields of GOLDEN_PATH_PARAMETERS.
++    """
++    import yaml
++
++    parameters = {**GOLDEN_PATH_PARAMETERS, **form}
++    template = yaml.safe_load(Path(AGENT_SERVICE, "template.yaml").read_text())
++    fetch = next(s for s in template["spec"]["steps"] if s["action"] == "fetch:template")
++    values = {}
++    for name, expression in fetch["input"]["values"].items():
++        field = re.fullmatch(r"\$\{\{\s*parameters\.(\w+)\s*\}\}", expression)
++        assert field, f"{name} is not one form field: {expression}"
++        values[name] = parameters[field[1]]
++    skeleton = Path(AGENT_SERVICE, fetch["input"]["url"])
++    for source in sorted(skeleton.rglob("*")):
++        if source.is_file() and "__pycache__" not in source.parts:
++            target = out / source.relative_to(skeleton)
++            target.parent.mkdir(parents=True, exist_ok=True)
++            target.write_text(_render(source.read_text(), "values", values))
++    return out
+ 
+ 
+ @contextlib.contextmanager
+@@ -237,22 +280,9 @@ def kubectl_json():
+ @pytest.fixture(scope="session")
+ def rendered_dir(tmp_path_factory):
+     """The skeleton rendered the way the template's fetch step renders it, without Backstage."""
+-    import yaml
+-
+-    template = yaml.safe_load(Path(AGENT_SERVICE, "template.yaml").read_text())
+-    fetch = next(s for s in template["spec"]["steps"] if s["action"] == "fetch:template")
+-    values = {
+-        name: _render(expression, "parameters", GOLDEN_PATH_PARAMETERS)
+-        for name, expression in fetch["input"]["values"].items()
+-    }
+-    skeleton = Path(AGENT_SERVICE, fetch["input"]["url"])
+-    out = tmp_path_factory.mktemp("rendered") / values["name"]
+-    for source in sorted(skeleton.rglob("*")):
+-        if source.is_file() and "__pycache__" not in source.parts:
+-            target = out / source.relative_to(skeleton)
+-            target.parent.mkdir(parents=True, exist_ok=True)
+-            target.write_text(_render(source.read_text(), "values", values))
+-    return out
++    return render_agent_service(
++        tmp_path_factory.mktemp("rendered") / GOLDEN_PATH_PARAMETERS["name"]
++    )
+ 
+ 
+ @pytest.fixture(scope="session")
+diff --git a/tests/test_template_render.py b/tests/test_template_render.py
+index af34f3f..d29a8aa 100644
+--- a/tests/test_template_render.py
++++ b/tests/test_template_render.py
+@@ -9,9 +9,10 @@ import subprocess
+ import sys
+ from pathlib import Path
+ 
++import pytest
+ import yaml
+ 
+-from conftest import REPO_ROOT
++from conftest import REPO_ROOT, render_agent_service
+ 
+ HTTPROUTE_CRD = Path(
+     REPO_ROOT, "solution", "platform", "2-ai-plane", "gateway-api", "manifests",
+@@ -71,3 +72,57 @@ def test_generated_route_states_every_default_the_api_server_adds(rendered_dir:
+     ]
+     missing = dict(_missing_defaults(schema, route["spec"], "spec"))
+     assert not missing, f"the generated route leaves these to the API server: {missing}"
++
++
++# The line the platform adds under the form's system message.
++READ_ONLY = "Operate read-only. Cite evidence and escalate uncertainty."
++
++
++@pytest.mark.parametrize("message", [
++    "Summarize workload symptoms.\nRecommend the next human check.",
++    "Triage: the platform team's incidents.\nSay \"unknown\" when unsure.",
++    "Rules:\n\n  - Say \"unknown\" when unsure. # always\n\t- Never restart a pod.\n",
++    "  An indented first line.\nA second line with a \\ backslash: kept.",
++])
++def test_a_system_message_of_several_lines_keeps_every_line(tmp_path, message):
++    render_agent_service(tmp_path, systemMessage=message)
++    agent = yaml.safe_load((tmp_path / "manifests" / "agent.yaml").read_text())
++    assert agent["spec"]["declarative"]["systemMessage"] == f"{message}\n{READ_ONLY}"
++
++
++@pytest.mark.parametrize("description", [
++    "Triage: incidents",
++    "\"Triage\" is the platform team's first step",
++    "Triage #1 # for incidents",
++    "# Triage",
++    "123",
++])
++def test_a_description_keeps_its_text(tmp_path, description):
++    render_agent_service(tmp_path, description=description)
++    component = yaml.safe_load((tmp_path / "catalog-info.yaml").read_text())
++    assert component["metadata"]["description"] == description
++
++
++def test_a_blank_description_is_still_a_string(tmp_path):
++    """The form does not require one, and the catalog refuses a null: "must be string"."""
++    render_agent_service(tmp_path, description=None)
++    component = yaml.safe_load((tmp_path / "catalog-info.yaml").read_text())
++    assert component["metadata"]["description"] == ""
++
++
++def test_every_other_form_value_keeps_its_text(tmp_path):
++    """YAML reads each of these as something else, or not at all, when it is not quoted."""
++    render_agent_service(tmp_path, name="123", owner="Team: network # 1", modelConfig="true")
++    agent, route, kustomization, component = (
++        yaml.safe_load((tmp_path / name).read_text())
++        for name in ("manifests/agent.yaml", "manifests/httproute.yaml",
++                     "manifests/kustomization.yaml", "catalog-info.yaml")
++    )
++    assert agent["metadata"]["name"] == "123"
++    assert agent["spec"]["declarative"]["modelConfig"] == "true"
++    assert route["metadata"]["name"] == "123"
++    assert route["spec"]["rules"][0]["backendRefs"][0]["name"] == "123"
++    assert kustomization["commonLabels"]["app.kubernetes.io/name"] == "123"
++    assert component["metadata"]["name"] == "123"
++    assert component["metadata"]["annotations"]["argocd/app-name"] == "123"
++    assert component["spec"]["owner"] == "Team: network # 1"
+-- 
+2.47.3
+

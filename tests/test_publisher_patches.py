@@ -91,3 +91,23 @@ def test_the_errata_describe_what_the_series_ships():
     assert row_222.startswith(f"+| 222 | `{printed}` | `{corrected}`")
     assert re.search(rf"^- +{re.escape(printed)}$", addresses, re.MULTILINE)
     assert re.search(rf"^\+ +{re.escape(corrected)}$", addresses, re.MULTILINE)
+
+
+def test_the_errata_cover_the_skeleton_lines_the_book_prints():
+    """Pages 223, 225 and 226 print skeleton lines that paste a form value in unquoted (#158)."""
+    errata = _read(os.path.join(PATCH_DIR, "prompt-library-and-errata.patch"))
+    quoting = _read(os.path.join(PATCH_DIR, "skeleton-quotes-form-values.patch"))
+
+    for pages, field, printed in (
+        ("223, 225, 226", "name", "name: ${{ values.name }}"),
+        ("223, 225, 226", "app.kubernetes.io/name", "app.kubernetes.io/name: ${{ values.name }}"),
+        ("223", "modelConfig", "modelConfig: ${{ values.modelRoute }}"),
+        ("223", "systemMessage", "systemMessage: >-"),
+    ):
+        rows = re.findall(rf"^\+\| {pages} \| .*`{re.escape(printed)}`.*$", errata, re.MULTILINE)
+        assert len(rows) == 1, f"{len(rows)} errata rows for pages {pages} quote `{printed}`"
+        # A pipe inside a table cell is escaped, so the row spells the filter `\| dump`.
+        correction = re.compile(rf"`{re.escape(field)}: \$\{{\{{ [^`]* \\\| dump \}}\}}`")
+        assert correction.search(rows[0]), f"the row for `{printed}` gives no quoted value"
+        assert re.search(rf"^- +(- )?{re.escape(field)}: ", quoting, re.MULTILINE)
+        assert re.search(rf"^\+ +{re.escape(field)}: \$\{{\{{ .* \| dump \}}\}}$", quoting, re.MULTILINE)

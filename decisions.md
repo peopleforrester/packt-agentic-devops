@@ -866,3 +866,21 @@ Answer: 2Gi. The node has room.
 Decided by: hecaton's run on #157.
 
 What it changes: `requests.memory` goes from 512Mi to 2Gi, and the 3Gi limit stays. `tests/network/test_llm_guard_first_start.py` compares the loaded scanner's working set with the request in the E2E command. The node figures are worked out from the manifests and from AWS's and the charts' defaults. No cluster has run this. The publisher's manifest still requests 512Mi.
+
+## The publisher's skeleton quotes its form values in a patch outside the series, and the errata get three rows (issue #158)
+
+Date: 2026-12-29
+
+Question: the publisher's skeleton has the defect #153 fixed here. Where does the fix go, and does the book print the lines it changes?
+
+Answer: in `skeleton-quotes-form-values.patch`, which goes on after the series and stays out of its list, so the tree the cluster run tests does not change. The book does print some of the lines, so the errata get rows.
+
+- The patch uses `dump`, as the skeleton here does. It also quotes the name in the publisher's `manifests/kustomization.yaml`, a file this repo's skeleton does not have. Unquoted, the name `123` becomes a number in its `commonLabels`.
+- The printer PDF was searched for every line with a form value. Page 223 prints the Agent, and pages 225 and 226 the route. No page prints the contents of `catalog-info.yaml` or `kustomization.yaml`.
+- Page 223's system message is marked "breaks a step". The printed lines were rendered with a purpose of two lines, and the YAML did not parse. Page 227 tells the reader to make that test and calls a failure a quoting defect.
+- The name is marked "breaks a step" because page 216's form accepts `true` and `null`. The model config is a clarification, because page 217's form offers one value that is safe unquoted.
+- The route's path, `/agents/` and the name, stays unquoted in the patch and gets no row. It is text whatever the name is.
+
+Decided by: hecaton's run on #158.
+
+What it changes: the Errata section has 70 rows and the draft will have 72. packt-b41697#85 carries the three rows for the draft. The errata patch now also waits for this one to land, because its rows say the repository quotes the values. `tests/test_publisher_patches.py` fails if a printed line the patch changes has no row.
