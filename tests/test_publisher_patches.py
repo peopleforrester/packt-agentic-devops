@@ -17,11 +17,11 @@ SERIES_BLOCK = re.compile(r"^```series\n(.*?)^```$", re.MULTILINE | re.DOTALL)
 TABLE_ROW = re.compile(r"^\| `([^`]+\.patch)` \|", re.MULTILINE)
 CHANGED_FILE = re.compile(r"^diff --git a/(\S+) b/", re.MULTILINE)
 HELD_FILES = {"README.md", "prompts/prompt-library.md"}
-# What the series makes untrue: the errata rows it fixes, and the prompt library's note that
-# Alertmanager runs without a claim.
+# What the series makes untrue: the errata rows it fixes, the page 177 row's statement that the prompt
+# guard's adapter does not ship, and the prompt library's note that Alertmanager runs without a claim.
 FIXED_BY_THE_SERIES = re.compile(
-    r"^\+(\| 80, 82, 84, 91 \||\| 230 \||.*Alertmanager has no PVC|.*missing Alertmanager claim"
-    r"|.*no Alertmanager$).*",
+    r"^\+(\| 80, 82, 84, 91 \||\| 230 \||\| 177 \|.*does not ship|.*Alertmanager has no PVC"
+    r"|.*missing Alertmanager claim|.*no Alertmanager$).*",
     re.MULTILINE,
 )
 
@@ -73,3 +73,21 @@ def test_no_patch_adds_errata_the_series_fixes():
         for match in FIXED_BY_THE_SERIES.finditer(_read(os.path.join(PATCH_DIR, name)))
     ]
     assert not offenders, "a patch states a defect the series fixes:\n" + "\n".join(offenders)
+
+
+def test_the_errata_describe_what_the_series_ships():
+    """Pages 166 and 222 print what the series changed: no adapter, and a catalog path that fails (#143)."""
+    errata = _read(os.path.join(PATCH_DIR, "prompt-library-and-errata.patch"))
+    adapter = _read(os.path.join(PATCH_DIR, "llm-guard-adapter-ships.patch"))
+    addresses = _read(os.path.join(PATCH_DIR, "golden-path-addresses.patch"))
+
+    (row_166,) = re.findall(r"^\+\| 166 \|.*That adapter is yours to build.*$", errata, re.MULTILINE)
+    manifest = "solution/platform/2-ai-plane/llm-guard/manifests/llm-guard-adapter.yaml"
+    assert f"`{manifest}`" in row_166
+    assert manifest in CHANGED_FILE.findall(adapter)
+
+    (row_222,) = re.findall(r"^\+\| 222 \|.*$", errata, re.MULTILINE)
+    printed, corrected = "catalogInfoPath: /catalog-info.yaml", "catalogInfoPath: catalog-info.yaml"
+    assert row_222.startswith(f"+| 222 | `{printed}` | `{corrected}`")
+    assert re.search(rf"^- +{re.escape(printed)}$", addresses, re.MULTILINE)
+    assert re.search(rf"^\+ +{re.escape(corrected)}$", addresses, re.MULTILINE)

@@ -1,4 +1,4 @@
-From e32ff50cee60070c330382c73680877b7f373ce1 Mon Sep 17 00:00:00 2001
+From 5d12a9ed1452a338f7560494e39ff7b0b8151fef Mon Sep 17 00:00:00 2001
 From: hecaton <hecaton@localhost>
 Date: Mon, 28 Dec 2026 04:51:09 +0100
 Subject: [PATCH] Finish the prompt library for Chapters 4 and 5, and add the
@@ -10,7 +10,7 @@ written as read-only checks and the phase tests because Chapter 3's cascade
 already deploys both planes, and it names Claude Code throughout. The README
 says the book builds the platform with Claude Code and where the prompts are.
 
-The README also gains an Errata section: 65 corrections to the first
+The README also gains an Errata section: 67 corrections to the first
 edition by chapter and page, and how to report another one.
 
 The errata quote the printed book, including two file names and one line of
@@ -18,14 +18,14 @@ test output that match no path here, and the audit hook's printed fallback
 identity. The path and vocabulary checks exempt those exact quotes in the
 README and nothing else.
 ---
- README.md                       | 131 ++++++++++++++++++++++++++
+ README.md                       | 133 ++++++++++++++++++++++++++
  prompts/prompt-library.md       | 162 +++++++++++++++++++++++++++-----
  tests/test_no_dangling_paths.py |  11 ++-
  tests/test_no_leaked_context.py |   9 ++
- 4 files changed, 288 insertions(+), 25 deletions(-)
+ 4 files changed, 290 insertions(+), 25 deletions(-)
 
 diff --git a/README.md b/README.md
-index 9c0fa49..db9b1ac 100644
+index 9c0fa49..9c1cbad 100644
 --- a/README.md
 +++ b/README.md
 @@ -116,6 +116,11 @@ You need an EKS cluster, an agentic CLI on your own plan, and the prerequisites
@@ -40,7 +40,7 @@ index 9c0fa49..db9b1ac 100644
  Each phase has a test that tells you whether it actually landed, in [`tests/`](tests), named for the
  phase it gates. Run `pytest` for the checks that need no cluster; set `KUBECONFIG_FILE` and
  `EXPECTED_CONTEXT` for the ones that do. Those two variables are deliberate: nothing here reads your
-@@ -152,6 +157,132 @@ Where something is broken or unfinished, it is labelled at the point it matters
+@@ -152,6 +157,134 @@ Where something is broken or unfinished, it is labelled at the point it matters
  collected in a status page. Tempo keeps no volume and says so in its own manifest; the prompt-guard
  annotation the policy requires does not produce the traces and says so where it is set.
  
@@ -136,7 +136,8 @@ index 9c0fa49..db9b1ac 100644
 +| 162 | "The timeout bounds a stalled tool server, and session termination prevents a closed client from leaving unnecessary state." | "The timeout bounds a stalled tool server." Then: `terminateOnClose` belongs to the 2025-11-25 session model. The session kagent holds is with agentgateway, not the tool server: at v1.3.0 an MCP backend with no `sessionRouting` is `Stateful`, so the gateway issues the `Mcp-Session-Id`. On close, `terminateOnClose` sends an HTTP DELETE and the gateway discards the session instead of waiting for it to idle out. Under 2026-07-28 there is no session and the field does nothing. `sessionRouting: Stateless` at v1.3.0 still performs the 2025-11-25 handshake with the tool server on every request, so it is not support for the new revision. | output or wording |
 +| 166 | "...and exposed the repository's missing binding rather than hiding it." | "...and made each half of the binding something a test can check." The repository ships the binding. | output or wording |
 +| 166 | "The project is dormant or effectively frozen." (LLM Guard) | "The project was archived on 8 July 2026 and is read-only. Version 0.3.16, released on 19 May 2025, is the last one there will be, and the archive notice covers the associated Hugging Face models as well as the code, so the prompt-injection detector is frozen along with the library that calls it." | output or wording |
-+| 177 | "We also confronted two important gaps in the maintained repository. The demo Agent did not bind MCP tools, and the LLM Guard annotation did not attach a runtime guardrail." | "We also confronted the gap between declaring a control and running one. An annotation names a guardrail without attaching it, and a policy that calls a webhook is only as real as the adapter behind it, which the repository does not ship." | output or wording |
++| 166 | "What it does not ship is the adapter that implements the agentgateway Guardrail Webhook API, so the policy names a Service that does not exist." and "That adapter is yours to build: the contract is stable and documented, the scanner behind it is a choice, and the image build is larger than a one-page code block." | "It also ships the adapter that implements the agentgateway Guardrail Webhook API." The adapter is `llm-guard-adapter`, a Service in the `kagent` namespace that the repository's policy calls on port 8000. It is a short Python script in `solution/platform/2-ai-plane/llm-guard/manifests/llm-guard-adapter.yaml` that runs on the LLM Guard image and answers pass or reject, so the reference build needs no adapter from you. The policy file on pages 167 to 168 has the same policy name as the repository's and calls a Service named `llm-guard-webhook` in the `agentgateway` namespace. Apply it only with an adapter of your own under that name. | output or wording |
++| 177 | "We also confronted two important gaps in the maintained repository. The demo Agent did not bind MCP tools, and the LLM Guard annotation did not attach a runtime guardrail." | "We also confronted the gap between declaring a control and running one. An annotation names a guardrail without attaching it, and a policy that calls a webhook is only as real as the adapter behind it." The repository ships that adapter, `llm-guard-adapter`. | output or wording |
 +
 +### Chapter 8
 +
@@ -154,6 +155,7 @@ index 9c0fa49..db9b1ac 100644
 +|---|---|---|---|
 +| 213 | "including the idea that an Agent CRD automatically gives us a same-named Kubernetes Service" | "including the port the workshop route used to reach each agent's own Service". The kagent controller does create a same-named Service, as the chapter shows on page 224. | output or wording |
 +| 218 | "Filtering on the manifests directory keeps the generator honest without requiring a file the template does not write. Argo CD reads every manifest in that directory." | The template does write `manifests/kustomization.yaml`. "`manifests/kustomization.yaml` names the manifests Argo CD applies, so a file added to `manifests/` changes nothing until it is listed there." | output or wording |
++| 222 | `catalogInfoPath: /catalog-info.yaml` | `catalogInfoPath: catalog-info.yaml`, with no leading slash. The publish step returns an address that ends in `/src/branch/main/`, and Backstage resolves a path with a leading slash from the root of the repository, which drops the branch. The register step then fails with a 400 after the repository has been published. The repository's `solution/platform/3-self-service/agent-service/template.yaml` has the corrected path. | breaks a step |
 +| 231 | "a repository qualifies only when it contains the exact Kustomize entry point expected by Argo CD" | "a repository qualifies only when it contains the `manifests` directory that Argo CD syncs" | output or wording |
 +| 232 | 'The phrase "contains a Kustomization" is not enough.' | 'The phrase "contains a manifests directory" is not enough.' | output or wording |
 +| 232 | `kubectl get application -n Argo CD \` | `kubectl get application -n argocd \` | breaks a step |

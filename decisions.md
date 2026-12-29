@@ -730,3 +730,20 @@ Answer: it happens again, and a limit of 3 GiB stops it. The shipped image and c
 Decided by: hecaton's run on #147.
 
 What it changes: `limits.memory` goes from 2Gi to 3Gi. `tests/network/test_llm_guard_first_start.py` runs a first start at the manifest's limit in the E2E command, and the long chat test holds the scanner to that limit too. The memory request stays at 512Mi, which is less than the 1.7 GiB the scanner settles at, so the scheduler counts too little for it. No cluster has run any of this. The publisher's manifest still says 2Gi.
+
+## The errata describe the publisher's repository as the series leaves it (issue #143)
+
+Date: 2026-12-29
+
+Question: the series now ships `llm-guard-adapter` and drops the leading slash from the template's `catalogInfoPath`. What do the errata say about pages 166, 177 and 222, and which copy of the text changes first?
+
+Answer: they describe the repository after the series, because `prompt-library-and-errata.patch` goes on after it.
+
+- Page 166 gets a row. The repository ships the adapter, so the reader has none to build. The policy file on pages 167 to 168 has the same name as the repository's and calls a Service, `llm-guard-webhook`, that the repository does not create, so the row says to apply it only with an adapter of the reader's own.
+- Page 177 keeps its approved wording without the clause that said the adapter does not ship.
+- Page 222 gets a row marked "breaks a step". With the printed slash, the form's register step failed with a 400 on the 2026-12-29 cluster run.
+- The draft is in packt-b41697, which a run here cannot push to. The three rows are in the patch now, and packt-b41697#83 carries the same rows as a diff for the draft.
+
+Decided by: hecaton's run on #143.
+
+What it changes: the Errata section has 67 rows and the draft will have 69. The two left out are the ones the series fixes. The series and its tree are unchanged. `tests/test_publisher_patches.py` fails if a patch's page 177 row says again that the adapter does not ship, or if the rows for pages 166 and 222 stop matching the patches they describe.
