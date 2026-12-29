@@ -606,3 +606,15 @@ What it changes: `tests/test_chart_renders.py` fails if the rendered Grafana has
 This was run on 2026-12-28 on one host with rootless Podman: the pinned Grafana, Loki, Tempo, collector and agentgateway images, with the configuration the charts render from this repository. With the old values Grafana answered 404 for all three plugins. With the setting it answered 200, and the probe clicked from the log line to its trace and back. Loki was reached directly there, without the chart's nginx gateway, and agentgateway ran from a hand-written file with the same settings as the `gateway-audit-log` policy. No cluster has run it yet.
 
 The publisher's repository does not have this fault. Its Grafana, 13.0.2 from chart 86.3.2, has a writable root filesystem, and its Loki, Tempo and Prometheus plugins were still registered 40 seconds after a start with that chart's `grafana.ini`.
+
+## question 4286: the cluster run's command is written out in plain words (issue #128)
+
+Date: 2026-12-29
+
+Question: the command that builds the throwaway cluster for the publisher's patched tree was escalated and refused before it ran. What has to change before it is escalated again?
+
+Answer: "a command whose words are encoded, evaluated or held in a variable cannot be read by the rule check or the judge: write it out, or run a script committed to one of Michael's repos."
+
+Decided by: the coordinator under Michael's standing rules, not by Michael.
+
+What it changes: the command moves into its throwaway clone and starts `scripts/provision/live-check/publisher-book-print.sh` by that path, and the commit sha is written where it is used. Before, the script's path began with a variable and the sha was held in one. The script, the patches and the tree under test stay as they are.

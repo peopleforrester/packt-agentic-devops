@@ -69,6 +69,14 @@ def save():
 def after(flag):
     return args[args.index(flag) + 1] if flag in args else ""
 
+def forwarding():
+    path = os.path.join(root, "forwards")
+    for _ in range(500):
+        if os.path.exists(path) and any(os.path.exists("/proc/" + pid) for pid in open(path).read().split()):
+            return True
+        time.sleep(0.02)
+    return False
+
 with open(os.path.join(root, "cloud.json")) as f:
     state = json.load(f)
 record("calls", " ".join([tool, *args]))
@@ -175,7 +183,8 @@ elif tool == "kubectl":
     elif "secret" in args:
         print(json.dumps({{"data": {{"token": "cmVjb3JkZWQ="}}}}))
 elif tool == "curl":
-    if "/dev/null" in args and fail == "forward":
+    # Like a real one, this answers only once the port-forward it asks is up.
+    if "/dev/null" in args and (fail == "forward" or not forwarding()):
         sys.exit(7)
     if "POST" in args:
         print('{{"errors":[{{"message":"requires property"}}]}}' if fail == "refused" else '{{"id":"task-1"}}')
