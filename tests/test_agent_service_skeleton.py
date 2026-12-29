@@ -21,7 +21,9 @@ PARAMETERS = {
     "systemMessage": "Summarize workload symptoms and recommend the next human check.",
     "modelConfig": "vllm-qwen3",
 }
-EXPRESSION = re.compile(r"\$\{\{\s*(\w+)\.(\w+)((?:\s*\|[^|}]+)*)\s*\}\}")
+# One form field, alone or with text added as `(values.name + "text")`, then its filters.
+FIELD = r'(?:(\w+)\.(\w+)|\(\s*(\w+)\.(\w+)\s*\+\s*("(?:[^"\\]|\\.)*")\s*\))'
+EXPRESSION = re.compile(r"\$\{\{\s*" + FIELD + r"((?:\s*\|[^|}]+)*)\s*\}\}")
 # None stands for a field the form left blank, which Backstage passes on as undefined. Nunjucks'
 # `dump` is JSON.stringify, and it prints nothing for undefined.
 FILTERS = {
@@ -30,13 +32,19 @@ FILTERS = {
 }
 
 
+def _scope(match):
+    return match[1] or match[3]
+
+
 def _filters(match):
-    return [name.strip() for name in match[3].split("|")[1:]]
+    return [name.strip() for name in match[6].split("|")[1:]]
 
 
 def _evaluate(match, values):
     """The value an expression stands for. A name the template does not define raises KeyError."""
-    value = values[match[2]]
+    value = values[match[2] or match[4]]
+    if match[5]:
+        value += json.loads(match[5])
     for name in _filters(match):
         value = FILTERS[name](value)
     return value
@@ -48,7 +56,7 @@ def _substitute(text, values):
     Any other expression stays as it is, so the skeleton's placeholder test reports it.
     """
     def fill(match):
-        if match[1] != "values" or not FILTERS.keys() >= set(_filters(match)):
+        if _scope(match) != "values" or not FILTERS.keys() >= set(_filters(match)):
             return match[0]
         value = _evaluate(match, values)
         return "" if value is None else value
@@ -66,7 +74,7 @@ def render_agent_service(out, **form):
     values = {}
     for name, expression in fetch["input"]["values"].items():
         match = EXPRESSION.fullmatch(expression)
-        assert match and match[1] == "parameters", f"{name} is not one form field: {expression}"
+        assert match and _scope(match) == "parameters", f"{name} is not one form field: {expression}"
         values[name] = _evaluate(match, parameters)
     skeleton = AGENT_SERVICE / fetch["input"]["url"]
     for source in sorted(skeleton.rglob("*")):
@@ -75,6 +83,10 @@ def render_agent_service(out, **form):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(_substitute(source.read_text(), values))
     return out
+
+
+# Page 223 of the book prints this line under the form's own text.
+READ_ONLY = "Operate read-only. Cite evidence and escalate uncertainty."
 
 
 @pytest.fixture(scope="module")
@@ -105,7 +117,13 @@ def test_a_generated_service_passes_its_own_contract_test(rendered):
 def test_a_system_message_of_several_lines_keeps_every_line(tmp_path, message):
     render_agent_service(tmp_path, systemMessage=message)
     agent = yaml.safe_load((tmp_path / "manifests" / "agent.yaml").read_text())
-    assert agent["spec"]["declarative"]["systemMessage"] == message
+    assert agent["spec"]["declarative"]["systemMessage"] == f"{message}\n{READ_ONLY}"
+
+
+def test_a_generated_agent_is_told_to_operate_read_only(rendered):
+    agent = yaml.safe_load((rendered / "manifests" / "agent.yaml").read_text())
+    message = agent["spec"]["declarative"]["systemMessage"]
+    assert message.splitlines() == [PARAMETERS["systemMessage"], READ_ONLY]
 
 
 @pytest.mark.parametrize("description", [

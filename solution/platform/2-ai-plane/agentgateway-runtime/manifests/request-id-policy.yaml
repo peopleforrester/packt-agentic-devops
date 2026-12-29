@@ -1,0 +1,35 @@
+# ABOUTME: Copies a request's X-Request-ID header into tracestate, so every span of the agent that
+# ABOUTME: answers it carries the identifier and Tempo can be searched by it.
+#
+# kagent's Go runtime, the default at v0.10.0, records no request header on its spans and has no
+# setting that would. It does read the W3C trace headers, and OpenTelemetry keeps tracestate on every
+# span of the trace, so the identifier travels there. The collector's transform/request_id processor
+# copies it to the span attribute `request.id`.
+#
+# Only requests that cross this Gateway get it. A caller that goes straight to the agent's Service can
+# send `tracestate: request-id=<id>` with its own traceparent.
+#
+# The condition admits only characters a tracestate value may hold: a comma or an equals sign would
+# void the whole header, the caller's own entries included. A request with no X-Request-ID does not
+# match either, and keeps the tracestate it came with.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: request-id
+  namespace: agentgateway
+  labels:
+    app.kubernetes.io/part-of: agentic-platform
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway-proxy
+  traffic:
+    transformation:
+      conditional:
+        - condition: request.headers["x-request-id"].matches("^[A-Za-z0-9._:/+-]{1,128}$")
+          policy:
+            request:
+              set:
+                - name: tracestate
+                  value: '"request-id=" + request.headers["x-request-id"] + default("," + request.headers["tracestate"], "")'

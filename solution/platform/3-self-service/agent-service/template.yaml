@@ -50,7 +50,7 @@ spec:
         systemMessage:
           title: System message
           type: string
-          description: The agent's system message (its standing instructions).
+          description: The agent's system message (its standing instructions). A line telling it to operate read-only is added.
           ui:widget: textarea
         modelConfig:
           title: Model config

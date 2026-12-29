@@ -42,6 +42,17 @@ spec:
             # IMDS) plus env is enough. Dropping eks avoids the CrashLoopBackOff.
             resourcedetection:
               detectors: [env, ec2]
+            # Copies the X-Request-ID the gateway put in tracestate to `request.id`, the attribute the
+            # book searches Tempo for. agentgateway-runtime's request-id-policy.yaml says why it
+            # travels that way.
+            transform/request_id:
+              error_mode: ignore
+              trace_statements:
+                - context: span
+                  conditions:
+                    - trace_state["request-id"] != ""
+                  statements:
+                    - set(attributes["request.id"], trace_state["request-id"])
           exporters:
             otlp/tempo:
               endpoint: tempo.observability.svc:4317
@@ -57,7 +68,7 @@ spec:
             pipelines:
               traces:
                 receivers: [otlp]
-                processors: [memory_limiter, resourcedetection, batch]
+                processors: [memory_limiter, resourcedetection, transform/request_id, batch]
                 exporters: [otlp/tempo]
               # The agentgateway audit policy sends access logs here over OTLP. Without this
               # entry the chart's default logs pipeline applies, whose only exporter is debug,

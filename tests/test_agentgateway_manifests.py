@@ -482,6 +482,27 @@ def test_audit_logs_reach_loki_not_the_debug_exporter():
     )
 
 
+def test_the_request_id_the_gateway_forwards_is_the_one_the_collector_copies():
+    """The two halves share only a tracestate key, and a mismatch leaves every pod healthy.
+
+    tests/network/test_agent_service_route.py sends a request through both.
+    """
+    (policy,) = [
+        d["spec"] for _f, d in _manifest_docs()
+        if d["kind"] == "AgentgatewayPolicy" and d["metadata"]["name"] == "request-id"
+    ]
+    assert [t["name"] for t in policy["targetRefs"]] == ["agentgateway-proxy"]
+    (entry,) = policy["traffic"]["transformation"]["conditional"]
+    (header,) = entry["policy"]["request"]["set"]
+    assert header["name"] == "tracestate"
+    assert header["value"].startswith('"request-id=" + request.headers["x-request-id"]')
+
+    config = yaml.safe_load(open(COLLECTOR_APP))["spec"]["source"]["helm"]["valuesObject"]["config"]
+    assert "transform/request_id" in config["service"]["pipelines"]["traces"]["processors"]
+    (rule,) = config["processors"]["transform/request_id"]["trace_statements"]
+    assert rule["statements"] == ['set(attributes["request.id"], trace_state["request-id"])']
+
+
 def test_mtls_gateway_validates_client_certificates():
     """The mTLS Gateway must validate client certs, and must do it the way the current API expects.
 

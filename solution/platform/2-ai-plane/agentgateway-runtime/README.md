@@ -15,6 +15,7 @@ Gateway.
 | `gateway.yaml` | The Gateway, and the namespace label that lets `kagent` routes attach to it |
 | `vllm-backend.yaml` | `AgentgatewayBackend` for the in-cluster vLLM, plus the route that reaches it |
 | `injection-policy.yaml` | Prompt-guard policy that sends requests and responses through `llm-guard-adapter` in `kagent`, which scans them with LLM Guard. The adapter and its ReferenceGrant ship in the llm-guard component |
+| `request-id-policy.yaml` | Puts a request's `X-Request-ID` in `tracestate`, which the collector copies to `request.id` on the agent's spans |
 
 ## Two things that are easy to get wrong
 

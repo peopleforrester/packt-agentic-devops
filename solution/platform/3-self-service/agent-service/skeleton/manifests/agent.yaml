@@ -14,4 +14,4 @@ spec:
   type: Declarative
   declarative:
     modelConfig: ${{ values.modelConfig | dump }}
-    systemMessage: ${{ values.systemMessage | dump }}
+    systemMessage: ${{ (values.systemMessage + "\nOperate read-only. Cite evidence and escalate uncertainty.") | dump }}

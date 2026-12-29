@@ -830,3 +830,22 @@ Decided by: hecaton's run on #146.
 What it changes: measured on one 16-CPU host with the shipped image and config, pinned to two CPUs. Before, a scan ran on 16 threads, and a freshly started adapter refused a 20-message chat at its deadline after 13 scans. After, a scan runs on two threads, and the same chat is answered on the first request, in about 1.9 seconds. `tests/network/test_llm_guard_long_chat.py` holds both in the E2E command. No cluster has run it yet.
 
 ONNX Runtime also uses the thread that asks for a scan. The adapter scans one message at a time for each request, so two chats scanned at the same moment use three threads between them.
+
+## A request's identifier reaches the agent's spans through tracestate (issue #154)
+
+Date: 2026-12-29
+
+Question: the publisher's patch tells the generated Agent to operate read-only, and sets a Python instrumentation variable so that an agent's span records `X-Request-ID`. Do both belong here, where an Agent gets kagent v0.10.0's Go runtime?
+
+Answer: the instruction does. The variable does nothing in the Go runtime, so the identifier takes another way to `request.id`.
+
+- The skeleton adds the book's line, "Operate read-only. Cite evidence and escalate uncertainty.", under the text from the form, and the form says so. It is an instruction to a model and enforces nothing. The generated Agent lists no tools, so it has none to change a cluster with.
+- The Go runtime wraps its server in `otelhttp`, which records a fixed list of attributes and no request header. The 0.10.0 image was run with the publisher's variable set, and its spans did not have the header.
+- The runtime does read the W3C trace headers, and OpenTelemetry keeps `tracestate` on every span of a trace. A gateway policy, `request-id`, puts the identifier there, and the collector copies it to `request.id`. All of the agent's spans get it, where the publisher's variable marks the server span alone.
+- Setting `runtime: python` on the generated Agent would make the publisher's variable work. It would also move every generated agent off the default runtime for one attribute.
+
+Limits: only a request that crosses `agentgateway-proxy` gets the attribute. An identifier with a character outside letters, digits and `._:/+-`, or longer than 128, is not copied. A caller that sends both `X-Request-ID` and a `tracestate` with its own `request-id` entry loses the whole `tracestate`, because a key may appear once.
+
+Decided by: hecaton's run on #154.
+
+What it changes: `request-id-policy.yaml` in `agentgateway-runtime`, a `transform/request_id` processor in the collector, and the skeleton's `agent.yaml`. `tests/network/test_agent_service_route.py` sends requests through agentgateway v1.5.0, the Go image and collector 0.159.0 with the shipped policy and processor. The skeleton's message was also rendered once with nunjucks 3.2.4. No cluster has run any of this. The Go runtime reports `incident-triage` as service `incident_triage`, so the query on page 239 still finds nothing here until #161 settles the name.
