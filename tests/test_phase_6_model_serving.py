@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from conftest import get_json, incluster_curl
+from conftest import get_json, incluster_curl, search_traces
 
 SERVED_MODEL = "qwen3-1.7b"
 PREDICTOR = "http://qwen3-predictor.kserve.svc"
@@ -52,13 +52,9 @@ def test_chat_completions_answers_with_served_model():
 
 @pytest.mark.integration
 def test_inference_trace_has_model_and_tokens(agent_traffic):
-    found = incluster_curl(
-        "http://tempo.observability.svc:3200/api/search",
-        "--get", "--data-urlencode", 'q={ span.gen_ai.request.model != "" }',
-        ns="observability",
-    )
+    found = search_traces('{ span.gen_ai.request.model != "" }', agent_traffic)
     assert "traceID" in found, (
         "no trace with gen_ai.request.model in Tempo, despite the agent_traffic fixture having "
-        "driven a turn and confirmed a gen_ai span landed. That points at the model span "
+        "driven a turn and confirmed its agent span landed. That points at the model span "
         "specifically rather than at the tracing pipeline."
     )

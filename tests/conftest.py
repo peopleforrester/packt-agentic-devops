@@ -174,9 +174,21 @@ def drive_agent_turn():
     )
 
 
+def search_traces(query, start):
+    """Ask Tempo for the traces that match a TraceQL query and are no older than `start`, in epoch
+    seconds. Tempo refuses a start without an end. An hour ahead covers a slow local clock.
+    """
+    return incluster_curl(
+        "http://tempo.observability.svc:3200/api/search",
+        "--get", "--data-urlencode", f"q={query}",
+        "--data-urlencode", f"start={start}", "--data-urlencode", f"end={start + 3600}",
+        ns="observability",
+    )
+
+
 @pytest.fixture(scope="session")
 def agent_traffic():
-    """Drive one real agent turn, then wait for its spans to reach Tempo.
+    """Drive one real agent turn, wait for its spans to reach Tempo, and return when it started.
 
     Trace assertions used to read whatever happened to be in Tempo already, so they passed or
     failed on how recently somebody had poked the agent. On 2026-09-17 the same assertions passed
@@ -186,22 +198,23 @@ def agent_traffic():
 
     A test that asserts on telemetry has to produce the telemetry. This asks the agent to use a
     tool, so the turn generates the agent span, the model span and the tool span together.
+
+    The wait is for the agent's own operation, because agentgateway records a gen_ai span for each
+    guarded prompt the Phase 5 gate sends first. A test that searches Tempo passes the returned
+    start to search_traces, so that an earlier turn's trace does not count.
     """
+    start = int(time.time())
     drive_agent_turn()
 
     deadline = time.time() + 120
     while time.time() < deadline:
-        found = incluster_curl(
-            "http://tempo.observability.svc:3200/api/search",
-            "--get", "--data-urlencode", 'q={ span.gen_ai.operation.name != "" }',
-            ns="observability",
-        )
+        found = search_traces('{ span.gen_ai.operation.name = "invoke_agent" }', start)
         if "traceID" in found:
-            return
+            return start
         time.sleep(10)
 
     pytest.fail(
-        "drove an agent turn but no gen_ai span reached Tempo within 120s. Agent tracing is off by "
-        "default in the kagent chart; check OTEL_TRACING_ENABLED on the agent pod before "
-        "suspecting the collector or Tempo."
+        "drove an agent turn but no invoke_agent span from it reached Tempo within 120s. Agent "
+        "tracing is off by default in the kagent chart; check OTEL_TRACING_ENABLED on the agent pod "
+        f"before suspecting the collector or Tempo. Tempo's last answer: {found}"
     )

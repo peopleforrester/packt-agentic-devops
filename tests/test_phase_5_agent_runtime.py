@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from conftest import REPO_ROOT, get_json, incluster_curl
+from conftest import REPO_ROOT, get_json, incluster_curl, search_traces
 
 sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
 
@@ -108,11 +108,7 @@ def test_gen_ai_spans_reach_collector(agent_traffic):
     So the old assertion tested the test's own idea of the conventions. Matching the attribute
     tests the platform.
     """
-    found = incluster_curl(
-        "http://tempo.observability.svc:3200/api/search",
-        "--get", "--data-urlencode", 'q={ span.gen_ai.operation.name != "" }',
-        ns="observability",
-    )
+    found = search_traces('{ span.gen_ai.operation.name != "" }', agent_traffic)
     assert "traceID" in found, (
         "no spans carrying gen_ai.operation.name found in Tempo. Agent tracing is off by default "
         "in the kagent chart; check OTEL_TRACING_ENABLED on the agent pod before suspecting the "
@@ -128,10 +124,7 @@ def test_agent_and_tool_calls_are_separately_traced(agent_traffic):
     nothing about which tool ran. These are the two the platform's own golden path produces.
     """
     for operation in ("invoke_agent", "execute_tool"):
-        found = incluster_curl(
-            "http://tempo.observability.svc:3200/api/search",
-            "--get", "--data-urlencode",
-            'q={ span.gen_ai.operation.name = "%s" }' % operation,
-            ns="observability",
+        found = search_traces(
+            '{ span.gen_ai.operation.name = "%s" }' % operation, agent_traffic
         )
         assert "traceID" in found, f"no span with gen_ai.operation.name={operation} in Tempo"

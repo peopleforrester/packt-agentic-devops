@@ -19,7 +19,8 @@ CONTEXT = "stand-in-cluster"
 # with a quick curl prints nothing.
 #
 # Tempo holds an agent turn from an hour ago and the spans agentgateway records for the guarded prompts.
-# The turn the script drives is found from the second search after it, unless $STUB_DIR/untraced exists.
+# The turn that is driven is found from the second search after it, unless $STUB_DIR/untraced exists.
+# With $STUB_DIR/toolless it called no tool, though the older one did.
 # As the pinned 2.9.0 does, a search refuses a start without an end. Spans are named as a real agent turn
 # names them, so a search on a span name starting with gen_ai finds none.
 KUBECTL = f"""#!{sys.executable}
@@ -37,14 +38,16 @@ def search(command):
     if ("start" in query) != ("end" in query):
         return "http parameter start must be before end", 400
     now, turn = time.time(), os.path.join(stub, "turn")
-    spans = [("invoke_agent", now - 3600), ("chat", now)]
+    spans = [("invoke_agent", now - 3600), ("execute_tool", now - 3600), ("chat", now)]
     if os.path.exists(turn) and not os.path.exists(os.path.join(stub, "untraced")):
         with open(turn, "a+", encoding="utf-8") as searches:
             searches.seek(0)
             if searches.read():
                 spans.append(("invoke_agent", os.path.getctime(turn)))
+                if not os.path.exists(os.path.join(stub, "toolless")):
+                    spans.append(("execute_tool", os.path.getctime(turn)))
             searches.write("searched ")
-    asked = re.search(r'span\\.gen_ai\\.operation\\.name (!?=) "(\\w*)"', query["q"])
+    asked = re.search(r'span\\.gen_ai\\.(?:operation\\.name|request\\.model) (!?=) "(\\w*)"', query["q"])
     found = [when for operation, when in spans
              if asked and (operation == asked[2]) == (asked[1] == "=")
              and int(query.get("start", 0)) <= when <= int(query.get("end", now))]

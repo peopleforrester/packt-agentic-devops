@@ -900,3 +900,15 @@ Answer: it is a separate patch, `smoke-test-drives-an-agent-turn.patch`, which g
 Decided by: hecaton's run on #160.
 
 What it changes: the publisher's smoke test takes longer by one agent turn and the wait for its span. Its tests use a stand-in kubectl. No cluster has run it.
+
+## The phase gates' trace tests count only the turn their fixture drives (issue #159)
+
+Date: 2026-12-29
+
+Question: the `agent_traffic` fixture stopped waiting at any span with `gen_ai.operation.name`, and the trace tests searched everything Tempo held. What do they accept now?
+
+Answer: what the smoke test accepts, for the reasons given above under issue #150. The fixture waits for an `invoke_agent` span no older than its turn and returns the second the turn started. The trace tests in the Phase 5 and Phase 6 gates search from that second. The issue names only Phase 5, but the Phase 6 test uses the same fixture and could pass on an earlier trace in the same way.
+
+Decided by: hecaton's run on #159.
+
+What it changes: `tests/test_agent_traffic.py` runs those three tests against the smoke test's stand-in kubectl. No cluster has run this. A local clock ahead of the cluster's by more than the turn takes would hide the turn, and the fixture would then fail after 120 seconds.
