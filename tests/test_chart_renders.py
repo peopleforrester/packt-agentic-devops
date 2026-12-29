@@ -172,3 +172,49 @@ def test_provisioning_again_keeps_the_certificate_in_the_cluster(provisioning_ar
     # Helm has a cluster to look in, unlike Argo CD, and the chart looks only when this is set.
     # Without it a second run of apply.sh writes another certificate over the one in use.
     assert "keepTLSSecret=true" in provisioning_args
+
+
+def _custom_kinds_matched_by_policies():
+    """Every (group, kind) a ClusterPolicy matches by its full group/version/Kind name."""
+    found = set()
+    for path in glob.glob(os.path.join(PLATFORM, "*", "*", "manifests", "*.yaml")):
+        with open(path, encoding="utf-8") as handle:
+            for doc in yaml.safe_load_all(handle):
+                if not isinstance(doc, dict) or doc.get("kind") != "ClusterPolicy":
+                    continue
+                for rule in doc["spec"]["rules"]:
+                    for clause in rule["match"].get("any", []) + rule["match"].get("all", []):
+                        for kind in clause["resources"].get("kinds", []):
+                            if kind.count("/") == 2:
+                                group, _version, name = kind.split("/")
+                                found.add((group, name))
+    return found
+
+
+def test_kyverno_may_read_every_custom_kind_its_policies_match():
+    """The reports controller writes no PolicyReport for a kind it may not list, and says so only in
+    its own log. The chart lets it read what the built-in `view` role reads, and no chart here adds
+    kagent's resources to that role.
+    """
+    matched = _custom_kinds_matched_by_policies()
+    assert ("kagent.dev", "Agent") in matched, matched
+    app = APPLICATIONS["kyverno"]
+    roles = _objects(_helm(
+        "template", "kyverno", _tarball(app), "--values", "-",
+        "--show-only", "templates/reports-controller/clusterrole.yaml",
+        values=yaml.safe_dump(app["spec"]["source"].get("helm", {}).get("valuesObject", {})),
+    ))
+    # The bound role holds no rules of its own: Kubernetes fills it from the roles its labels select.
+    selectors = roles["ClusterRole", "kyverno:reports-controller"]["aggregationRule"]["clusterRoleSelectors"]
+    rules = [
+        rule for role in roles.values()
+        if any(s["matchLabels"].items() <= role["metadata"]["labels"].items() for s in selectors)
+        for rule in role.get("rules") or []
+    ]
+    readable = {
+        (group, resource)
+        for rule in rules if {"get", "list", "watch"} <= set(rule["verbs"])
+        for group in rule["apiGroups"] for resource in rule["resources"]
+    }
+    missing = {(group, kind) for group, kind in matched if (group, f"{kind.lower()}s") not in readable}
+    assert not missing, f"Kyverno cannot report on {missing}"
