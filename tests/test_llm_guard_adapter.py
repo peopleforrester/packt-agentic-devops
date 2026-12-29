@@ -542,3 +542,14 @@ def test_the_scanner_has_the_cpu_an_agent_turn_needs():
     assert cpus >= 2
     env = {e["name"]: e.get("value") for e in container["env"]}
     assert env.get("OMP_NUM_THREADS") == str(cpus)
+
+
+def test_the_scanner_has_the_memory_a_first_start_needs():
+    """A first start took up to 2.1 GiB while it loaded the model, and was killed at a 2Gi limit.
+
+    tests/network/test_llm_guard_first_start.py runs that start on the shipped image.
+    """
+    container = _one(_docs(SCANNER_MANIFEST), "Deployment", "llm-guard")[
+        "spec"]["template"]["spec"]["containers"][0]
+    limit = container["resources"]["limits"]["memory"]
+    assert limit.endswith("Gi") and int(limit.removesuffix("Gi")) >= 3, limit
