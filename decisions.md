@@ -677,3 +677,20 @@ What it changes: a turn costs the scans of the messages added since the last one
 This was measured on 2026-12-29 on one host, with the shipped image and config held to the manifest's limit of one CPU. A short message took about 0.7 seconds, and 20 of them 13.9 seconds. The adapter without the store refused the test chat at 17 messages. With it, every turn of the 20-message chat was answered, and the scanner's log shows 20 prompt scans for 20 messages. `tests/network/test_llm_guard_long_chat.py` holds this in the E2E command. agentgateway was not part of that run, and no cluster has run it yet.
 
 The same 20 scans took 1.2 seconds with ONNX Runtime set to one thread. It starts one for each core of the host, whatever the CPU limit. LLM Guard has no setting for it, so that change is left to its own issue.
+
+## The guard's fail-closed message is quoted whole, for each gateway version (issue #142)
+
+Date: 2026-12-29
+
+Question: `scripts/guard_verdict.py` and the LLM Guard demo README quoted `failed to process LLM request` for a prompt guard that is down. What does the pinned agentgateway return in each repository, and how is the publisher's copy corrected while the cluster run on #128 is pinned to its series?
+
+Answer: the two versions word it differently, and each repository quotes its own. Both images were run on one host with a stand-in model and guard.
+
+- v1.5.0, pinned here, answers 503 `failed to process LLM request: prompt guard failed` when the scan of the prompt fails, and `failed to process LLM response: prompt guard failed` when the scan of the answer does. The old text matched only the first.
+- v1.3.0, pinned by the publisher, answers 503 `processing failed: prompt guard failed` in both cases.
+- The script looks for the whole message. The first words alone also start the gateway's answer to a request it cannot parse, which is 400 on v1.5.0 and 503 on v1.3.0.
+- The publisher's two fixes are patches that go on after the series and stay out of its list. Adding them to it would change the tree the cluster run tests.
+
+Decided by: hecaton's run on #142.
+
+What it changes: `tests/network/test_guard_fail_closed_body.py` runs the pinned image in the E2E command, so a re-pin that changes the wording fails there. The publisher's smoke test reads a finished pod's log. This repository's smoke test still attaches, and #144 has that change.

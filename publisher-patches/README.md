@@ -79,9 +79,12 @@ Argo CD v3.4.4, in the platform's Backstage image and against Gitea 1.26.1. Issu
 passing cluster run before any `book-print-*` patch is pushed, and those five go together.
 
 No patch in the series edits the publisher's `README.md` or `prompts/prompt-library.md`, so the
-series does not wait for `prompt-library-and-errata.patch`, which goes on after it. The other six
-patches belong to other issues. They apply before or after the series, and before or after
-`prompt-library-and-errata.patch`: on 2026-12-29 all twenty-five gave one tree in each of three orders.
+series does not wait for `prompt-library-and-errata.patch`, which goes on after it. The other eight
+patches belong to other issues. Six apply before or after the series. The two for issue #142,
+`guard-fail-closed-message.patch` and `smoke-test-reads-the-pod-log.patch`, need the series first and
+stay out of it, so that the tree the cluster run tests does not change. All eight apply before or
+after `prompt-library-and-errata.patch`: on 2026-12-29 all twenty-seven gave one tree in each of four
+orders.
 
 ## Every patch
 
@@ -112,6 +115,8 @@ patches belong to other issues. They apply before or after the series, and befor
 | `golden-path-addresses.patch` | the series up to `model-list-through-the-gateway.patch`. Sixteenth. | Issue #128. Two addresses kept a generated service from arriving. The ApplicationSet took Gitea's SSH address, which the `agent-services` project refuses. It now asks for the web address and adds `.git`. The template's `catalogInfoPath` began with a slash, and Backstage's Gitea integration then drops the branch from the address it registers. The slash is gone, so the template differs from the book's excerpt by that one character. Two tests in `tests/test_matches_print.py` hold both. |
 | `in-cluster-curl-reads-the-pod-log.patch` | the series up to `golden-path-addresses.patch`. Seventeenth. | Issue #128. The phase gates' `incluster_curl` helper attached to a pod that could finish first, so its output came back empty or twice. It now starts the pod detached, waits for it to end, reads its log and deletes it. The guarded chat requests get longer curl limits. `tests/test_conftest_helpers.py` drives the helper against a stand-in kubectl. |
 | `agent-policy-reports.patch` | the series up to `in-cluster-curl-reads-the-pod-log.patch`. Eighteenth and last. It also applies to publisher `main` at `1131e55` alone. | Issue #128. Kyverno's reports controller may not read kagent Agents, so no policy report could cover one. This was read from the chart's rendered roles while looking into the failed run; the run did not get far enough to show it. The Kyverno Application now grants get, list and watch on `agents`. `tests/test_policy_report_permissions.py` holds the grant. |
+| `guard-fail-closed-message.patch` | the series, all eighteen patches. It does not apply to `1131e55` alone. | Issue #142. `scripts/guard_verdict.py` and the LLM Guard demo README quoted `failed to process LLM request` as the 503 body when the prompt guard is down. The publisher's agentgateway v1.3.0 answers `processing failed: prompt guard failed`, so the script blamed the gateway or the model. On 2026-12-29 that image was run on one host with a stand-in model and guard, and it gave that body with the guard unreachable, with a guard that answered 502 to the prompt's scan, and with one that answered 502 to the answer's scan. The script looks for the whole message, because v1.3.0 starts its 503 for a request it cannot parse with the same two words. The verdict was a failure before and still is. The publisher's suite passes with this patch and the next one after the series (190 passed, 49 skipped, the same skips as the series). |
+| `smoke-test-reads-the-pod-log.patch` | the series, all eighteen patches, before or after `guard-fail-closed-message.patch`. It does not apply to `1131e55` alone. | Issue #142. `scripts/smoke-test.sh` had its own `kubectl run --rm -i`, the command `in-cluster-curl-reads-the-pod-log.patch` removed from the phase gates because it can lose a pod's output. The smoke test now starts the pod, waits for it to finish, reads its log and deletes it, and it prints kubectl's errors where it discarded them. `tests/test_smoke_test.py` runs the whole script against a stand-in kubectl. No cluster has run it. |
 
 ## Before `prompt-library-and-errata.patch` is pushed
 

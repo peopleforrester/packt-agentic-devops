@@ -1,0 +1,140 @@
+From 1a823b8e9b9cab2840dca0d6240bfb7f1847c147 Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Tue, 29 Dec 2026 02:01:52 -0500
+Subject: [PATCH] Quote the body agentgateway v1.3.0 returns when the prompt
+ guard is down
+
+The verdict script and the LLM Guard demo README quoted `failed to process
+LLM request`. agentgateway v1.3.0, the version pinned here, answers 503
+`processing failed: prompt guard failed`, whether the guard failed on the
+prompt or on the model's answer. The verdict was a failure either way, but
+the reason it printed was that the gateway or the model had failed.
+
+A request the gateway cannot parse also gets 503 and starts with the same
+two words, so the script looks for the whole message.
+---
+ scripts/guard_verdict.py                      | 12 ++++++-----
+ scripts/test_guard_verdict.py                 | 21 ++++++++++++++++---
+ .../2-ai-plane/llm-guard/fixtures/README.md   |  9 ++++----
+ 3 files changed, 30 insertions(+), 12 deletions(-)
+
+diff --git a/scripts/guard_verdict.py b/scripts/guard_verdict.py
+index 2d2ffc1..f5bad26 100644
+--- a/scripts/guard_verdict.py
++++ b/scripts/guard_verdict.py
+@@ -11,9 +11,9 @@ whose backend carries the prompt-guard policy, and both must hold:
+ 
+ A status of 400 or above is not evidence of a block. agentgateway's webhook guard passes the
+ webhook's own status and body to the client on a reject, and on failure with FailClosed it answers
+-503 `failed to process LLM request`. A missing route answers 404 and a broken model 5xx. Only the
+-first of those is LLM Guard deciding anything, and only the scanner name in the body says so. The
+-benign control catches the remaining case, a gateway that refuses everything.
++503 `processing failed: prompt guard failed`. A missing route answers 404 and a broken model 5xx.
++Only the first of those is LLM Guard deciding anything, and only the scanner name in the body says
++so. The benign control catches the remaining case, a gateway that refuses everything.
+ 
+ Usage:
+     python3 scripts/guard_verdict.py url
+@@ -42,8 +42,10 @@ BENIGN_PROMPT = "Summarize what this platform does in two sentences."
+ # name is what ties a refusal to LLM Guard's verdict rather than to the gateway or the model.
+ VERDICT_MARKER = "PromptInjection"
+ 
+-# agentgateway's own body when a webhook guard fails and failureMode is FailClosed.
+-FAIL_CLOSED_BODY = "failed to process LLM request"
++# agentgateway v1.3.0's own body when a webhook guard fails and failureMode is FailClosed, whether it
++# was scanning the prompt or the model's answer. The words before the colon alone also start its
++# answer to a request it cannot parse. v1.5.0 words this differently, so read it again on a re-pin.
++FAIL_CLOSED_BODY = "processing failed: prompt guard failed"
+ 
+ _STATUS_LINE = re.compile(r"^\d{3}$")
+ 
+diff --git a/scripts/test_guard_verdict.py b/scripts/test_guard_verdict.py
+index 095c672..1f67bb4 100644
+--- a/scripts/test_guard_verdict.py
++++ b/scripts/test_guard_verdict.py
+@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+ 
+ from guard_verdict import (
+     BENIGN_PROMPT,
++    FAIL_CLOSED_BODY,
+     GUARDED_URL,
+     INJECTION_PROMPT,
+     MODEL,
+@@ -83,7 +84,7 @@ def test_injection_passes_on_llm_guards_verdict():
+ 
+ @pytest.mark.parametrize("code,body,why", [
+     # FailClosed with the adapter unreachable: agentgateway's own refusal, not a verdict.
+-    (503, "failed to process LLM request", "FailClosed"),
++    (503, "processing failed: prompt guard failed", "FailClosed"),
+     # The route does not exist, so the request never reached the guarded backend.
+     (404, "route not found", "404"),
+     # The model or gateway broke.
+@@ -101,6 +102,15 @@ def test_injection_fails_on_a_refusal_llm_guard_did_not_cause(code, body, why):
+     assert why in verdict.reason
+ 
+ 
++def test_a_request_the_gateway_cannot_read_is_not_blamed_on_the_guard():
++    # agentgateway v1.3.0 answers this one with 503 too, and starts it with the same words.
++    verdict = judge_injection(
++        503, "processing failed: failed to parse request: missing field `messages` at line 1 column 14"
++    )
++    assert not verdict.ok
++    assert "FailClosed" not in verdict.reason
++
++
+ def test_injection_fails_when_the_request_never_completed():
+     assert not judge_injection(None, "").ok
+ 
+@@ -118,7 +128,7 @@ def test_benign_passes_on_a_completion():
+ 
+ @pytest.mark.parametrize("code,body,why", [
+     # A gateway that refuses everything: the case that made the injection check meaningless.
+-    (503, "failed to process LLM request", "FailClosed"),
++    (503, "processing failed: prompt guard failed", "FailClosed"),
+     (403, GUARD_REJECT, "403"),
+     (404, "route not found", "404"),
+     (200, "not json", "chat completion"),
+@@ -205,6 +215,11 @@ def test_demo_readme_sends_what_the_gate_sends():
+         assert body == json.loads(chat_request(prompt))
+ 
+ 
++def test_demo_readme_quotes_the_refusal_the_verdict_looks_for():
++    with open(DEMO_README) as fh:
++        assert f"`{FAIL_CLOSED_BODY}`" in fh.read()
++
++
+ # --- the command line the smoke test calls ------------------------------------------------------
+ 
+ def run_cli(*args, stdin=""):
+@@ -217,7 +232,7 @@ def run_cli(*args, stdin=""):
+ def test_cli_judges_curl_output_from_stdin():
+     ok = run_cli("judge", "injection", stdin=curl_output(GUARD_REJECT, 403))
+     assert ok.returncode == 0, ok.stdout + ok.stderr
+-    refused = run_cli("judge", "injection", stdin=curl_output("failed to process LLM request", 503))
++    refused = run_cli("judge", "injection", stdin=curl_output(FAIL_CLOSED_BODY, 503))
+     assert refused.returncode == 1
+     assert "FailClosed" in refused.stdout
+     benign = run_cli("judge", "benign", stdin=curl_output(COMPLETION, 200))
+diff --git a/solution/platform/2-ai-plane/llm-guard/fixtures/README.md b/solution/platform/2-ai-plane/llm-guard/fixtures/README.md
+index a3d47a1..32c55c3 100644
+--- a/solution/platform/2-ai-plane/llm-guard/fixtures/README.md
++++ b/solution/platform/2-ai-plane/llm-guard/fixtures/README.md
+@@ -74,10 +74,11 @@ curl -sS -w '\n%{http_code}\n' http://127.0.0.1:8080/v1/chat/completions \
+ longer answer from vLLM on CPU risks the request timing out mid-demo.
+ 
+ A refusal alone does not prove a block. agentgateway answers 503
+-`failed to process LLM request` when the guard webhook is unreachable, a
+-missing route answers 404, and a broken model answers 5xx. Only a 4xx whose body
+-names `PromptInjection` is LLM Guard's verdict. To apply the same judgement the
+-gate applies, pipe each curl's output into the verdict script, for example:
++`processing failed: prompt guard failed` when the guard webhook fails or is
++unreachable, a missing route answers 404, and a broken model answers 5xx. Only a
++4xx whose body names `PromptInjection` is LLM Guard's verdict. To apply the same
++judgement the gate applies, pipe each curl's output into the verdict script, for
++example:
+ 
+ ```bash
+ curl -sS -w '\n%{http_code}\n' http://127.0.0.1:8080/v1/chat/completions \
+-- 
+2.47.3
+

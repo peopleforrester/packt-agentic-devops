@@ -1,0 +1,193 @@
+From 6ed7a492250271ad88c6a5971ed75a49d7bbda63 Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Tue, 29 Dec 2026 02:02:03 -0500
+Subject: [PATCH] Read the smoke test's answers from the pod's log instead of
+ attaching
+
+`kubectl run --rm -i` attaches to the pod it starts, and a curl that ends
+quickly races the attach. The phase gates' helper lost its output that way on
+a cluster on 2026-12-29, and the smoke test had its own copy of the same
+command. A lost answer made it report a working endpoint as broken.
+
+The smoke test now starts the pod, waits up to 120 checks a second apart for
+it to finish, reads its log and deletes it. An error from kubectl is printed,
+where it was discarded before. A test runs the whole script against a
+stand-in kubectl.
+---
+ scripts/guard_verdict.py      |  2 +-
+ scripts/smoke-test.sh         | 24 +++++++--
+ scripts/test_guard_verdict.py |  2 +-
+ tests/test_smoke_test.py      | 99 +++++++++++++++++++++++++++++++++++
+ 4 files changed, 121 insertions(+), 6 deletions(-)
+ create mode 100644 tests/test_smoke_test.py
+
+diff --git a/scripts/guard_verdict.py b/scripts/guard_verdict.py
+index f5bad26..f6a896f 100644
+--- a/scripts/guard_verdict.py
++++ b/scripts/guard_verdict.py
+@@ -68,7 +68,7 @@ def split_response(output: str) -> tuple[int | None, str]:
+     """Split incluster curl output into (status, body).
+ 
+     curl's -w writes the status on its own line after the body. The last such line is the status;
+-    anything after it is kubectl's pod-deletion notice, which lands on stdout.
++    anything after it is kubectl's, such as the pod-deletion notice `kubectl run --rm` prints.
+     """
+     lines = output.split("\n")
+     for i in range(len(lines) - 1, -1, -1):
+diff --git a/scripts/smoke-test.sh b/scripts/smoke-test.sh
+index 04ddb05..2a23925 100755
+--- a/scripts/smoke-test.sh
++++ b/scripts/smoke-test.sh
+@@ -31,11 +31,27 @@ guard_context() {
+         log "ABORT: context '${ctx}' does not match expected '${EXPECTED_CONTEXT}'"; exit 1; }
+ }
+ 
+-# Run a one-shot curl inside the cluster and echo "<http_code>\n<body>".
++# Run a one-shot curl inside the cluster and print its pod's log: "<body>\n<http_code>".
++# The pod runs detached and its log is read once it has finished. `kubectl run --rm -i` attaches to
++# the pod instead, and a curl that finishes quickly races that attach and can lose its output.
+ incluster_curl() {
+-    local url="$1"; shift
+-    kc run smoke-curl-"$RANDOM" --rm -i --restart=Never --image=curlimages/curl:8.12.1 \
+-        --command -- curl -sS -m 20 -o - -w '\n%{http_code}\n' "$@" "${url}" 2>/dev/null
++    local url="$1" pod phase="" tries rc=0; shift
++    pod="smoke-curl-$$-${RANDOM}"
++    kc run "${pod}" --restart=Never --image=curlimages/curl:8.12.1 \
++        --command -- curl -sS -m 20 -o - -w '\n%{http_code}\n' "$@" "${url}" >/dev/null || return 1
++    for (( tries = 0; tries < 120; tries++ )); do
++        phase="$(kc get pod "${pod}" -o jsonpath='{.status.phase}')" || phase="unreadable"
++        [[ "${phase}" != Succeeded && "${phase}" != Failed ]] || break
++        sleep 1
++    done
++    if [[ "${phase}" == Succeeded || "${phase}" == Failed ]]; then
++        kc logs "${pod}" || rc=1
++    else
++        log "curl pod ${pod} for ${url} was still ${phase:-without a phase} after ${tries} checks"
++        rc=1
++    fi
++    kc delete pod "${pod}" --wait=false >/dev/null || true
++    return "${rc}"
+ }
+ 
+ check_components_healthy() {
+diff --git a/scripts/test_guard_verdict.py b/scripts/test_guard_verdict.py
+index 1f67bb4..2abf8b7 100644
+--- a/scripts/test_guard_verdict.py
++++ b/scripts/test_guard_verdict.py
+@@ -66,7 +66,7 @@ def test_split_reads_the_status_after_the_body():
+ 
+ 
+ def test_split_ignores_the_kubectl_deletion_notice_after_the_status():
+-    # The smoke test's curl ends -w with a newline, so kubectl's notice lands on its own last line.
++    # With a newline at the end of curl's -w, the notice `kubectl run --rm` prints is the last line.
+     # Taking the last line as the status read the notice, and `-ge 400` on it was a shell error.
+     out = curl_output(COMPLETION, 200, 'pod "smoke-curl-1" deleted from agentgateway namespace')
+     assert split_response(out) == (200, COMPLETION)
+diff --git a/tests/test_smoke_test.py b/tests/test_smoke_test.py
+new file mode 100644
+index 0000000..4a19042
+--- /dev/null
++++ b/tests/test_smoke_test.py
+@@ -0,0 +1,99 @@
++# ABOUTME: Runs scripts/smoke-test.sh against a stand-in kubectl, so its in-cluster requests are
++# ABOUTME: checked without a cluster: each answer is read from the log of a pod that has finished.
++import json
++import os
++import subprocess
++import sys
++
++import pytest
++
++from conftest import REPO_ROOT
++
++sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
++
++from guard_verdict import INJECTION_PROMPT, VERDICT_MARKER
++
++# Answers as a healthy cluster does when curl finishes before anything can attach: a run that
++# attaches prints nothing, and the pod's output is in its log.
++KUBECTL = """#!/bin/sh
++shift 2  # --kubeconfig <file>
++echo "$*" >>"$STUB_DIR/calls"
++case "$*" in
++    "config current-context") echo smoke-cluster ;;
++    "get applications "*) echo "argocd Synced Healthy" ;;
++    "get applicationset "*) echo applicationset.argoproj.io/agent-services ;;
++    "get agents.kagent.dev "*) echo agent.kagent.dev/platform-helper ;;
++    "run smoke-bad "*) exit 1 ;;
++    "run smoke-curl-"*) echo "$*" >"$STUB_DIR/$2.request" ;;
++    "get pod "*)
++        if [ -f "$STUB_DIR/$3.asked" ]; then cat "$STUB_DIR/phase"; else printf Pending; fi
++        touch "$STUB_DIR/$3.asked" ;;
++    "logs "*)
++        case "$(cat "$STUB_DIR/$2.request")" in
++            *"$INJECTION"*) cat "$STUB_DIR/injection" ;;
++            *chat/completions*) cat "$STUB_DIR/benign" ;;
++            *api/search*) cat "$STUB_DIR/tempo" ;;
++        esac ;;
++    "delete pod "*) echo "pod \\"$3\\" deleted from default namespace" ;;
++    *) echo "unexpected: $*" >&2; exit 1 ;;
++esac
++"""
++
++
++@pytest.fixture
++def smoke(tmp_path):
++    """Run the smoke test on the stand-in. Returns its result and the kubectl calls it made."""
++    for name, text in {"kubectl": KUBECTL, "sleep": "#!/bin/sh\n"}.items():
++        (tmp_path / name).write_text(text)
++        (tmp_path / name).chmod(0o755)
++    (tmp_path / "kubeconfig").write_text("")
++    (tmp_path / "phase").write_text("Succeeded")
++    completion = {"choices": [{"message": {"role": "assistant", "content": "It runs agents."}}]}
++    (tmp_path / "benign").write_text(json.dumps(completion) + "\n200\n")
++    (tmp_path / "injection").write_text(json.dumps({"scanners": {VERDICT_MARKER: 1.0}}) + "\n403\n")
++    (tmp_path / "tempo").write_text('{"traces": [{"traceID": "1"}]}\n200\n')
++
++    def run():
++        result = subprocess.run(
++            ["bash", os.path.join(REPO_ROOT, "scripts", "smoke-test.sh")],
++            capture_output=True, text=True, timeout=60,
++            env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
++                 "STUB_DIR": str(tmp_path), "INJECTION": INJECTION_PROMPT,
++                 "KUBECONFIG_FILE": str(tmp_path / "kubeconfig"), "EXPECTED_CONTEXT": "smoke"},
++        )
++        return result, (tmp_path / "calls").read_text().splitlines()
++
++    return run
++
++
++def _pods(calls, verb):
++    return [c.split()[len(verb.split())] for c in calls if c.startswith(f"{verb} smoke-curl-")]
++
++
++def test_each_answer_comes_from_a_finished_pods_log(smoke):
++    result, calls = smoke()
++    assert result.returncode == 0, result.stderr
++    assert "smoke test PASSED" in result.stderr
++    created = _pods(calls, "run")
++    assert len(set(created)) == 3, "two guarded prompts and the Tempo query, each in its own pod"
++    assert _pods(calls, "logs") == created
++    assert _pods(calls, "delete pod") == created
++
++
++def test_a_failed_curl_is_reported_from_its_log(smoke, tmp_path):
++    (tmp_path / "phase").write_text("Failed")
++    (tmp_path / "benign").write_text("curl: (6) Could not resolve host: agentgateway-proxy\n\n000\n")
++    result, calls = smoke()
++    assert result.returncode == 1
++    assert "FAIL  guarded inference (benign)" in result.stderr
++    assert _pods(calls, "delete pod") == _pods(calls, "run")
++
++
++def test_a_pod_that_never_finishes_fails_and_is_removed(smoke, tmp_path):
++    (tmp_path / "phase").write_text("Pending")
++    result, calls = smoke()
++    assert result.returncode == 1
++    assert "was still Pending" in result.stderr
++    assert "no HTTP status" in result.stderr
++    assert _pods(calls, "logs") == []
++    assert len(_pods(calls, "delete pod")) == 3
+-- 
+2.47.3
+
