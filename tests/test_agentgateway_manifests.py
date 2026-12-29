@@ -228,6 +228,21 @@ def test_prompt_guard_header_matches_what_ships():
     assert checked, "no prompt-guard webhook found"
 
 
+def test_the_model_list_passes_the_guarded_backend():
+    """The model list is read through the gateway with a GET that has no body.
+
+    agentgateway treats a path with no declared type as a chat completion, and v1.5.0 refuses that
+    GET with a 400. Only the model list may be exempt: a wildcard, or a completions path, would take
+    prompts past the guard.
+    """
+    routes = [
+        d["spec"]["backend"]["ai"].get("routes") for _f, d in _manifest_docs()
+        if d["kind"] == "AgentgatewayPolicy"
+        and "promptGuard" in (d["spec"].get("backend", {}).get("ai", {}) or {})
+    ]
+    assert routes == [{"/v1/models": "Passthrough"}], routes
+
+
 def test_ai_backend_points_at_the_kserve_predictor():
     # Scoped to AI backends on purpose. An AgentgatewayBackend may instead carry `mcp`, `a2a`,
     # `aws` or `static`, and the MCP backend legitimately points somewhere else.

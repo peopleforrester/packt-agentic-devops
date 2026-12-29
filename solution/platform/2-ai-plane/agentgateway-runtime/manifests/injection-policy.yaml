@@ -42,6 +42,12 @@ spec:
       name: vllm-qwen3
   backend:
     ai:
+      # Without this the gateway reads every request on this backend as a chat completion, and
+      # GET /v1/models, which has no body, answers 400. The model list carries no prompt, so it is
+      # passed through unscanned. agentgateway v1.5.0 has a `Models` type and answers it with 501.
+      # A path named by no key here is still read as a chat completion, and scanned.
+      routes:
+        /v1/models: Passthrough
       promptGuard:
         request:
           - webhook:
