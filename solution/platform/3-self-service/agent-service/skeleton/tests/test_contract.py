@@ -41,7 +41,7 @@ PART_OF_VALUE = "agentic-platform"
 # The agent's OWN Service, which kagent's controller creates when it reconciles the Agent CR: a
 # Deployment and a Service, both named after the agent, in the agent's namespace, on port 8080.
 #
-# Verified in kagent v0.9.9 source rather than in the chart, which is the mistake a previous
+# Verified in kagent v0.10.0 source rather than in the chart, which is the mistake a previous
 # revision of this file made. manifest_builder.go buildWorkloadObjects returns both objects with
 # objectMeta() taking Name from m.agent.GetName(); deployments.go sets `port := int32(8080)` for the
 # container and the Service alike. The Helm chart ships only the controller's own Service, so a
@@ -133,8 +133,8 @@ def test_required_controls_survived_generation(agent, route):
     )
 
     parents = [parent["name"] for parent in route["spec"]["parentRefs"]]
-    assert "agentgateway" in parents, (
-        f"route attaches to {parents}, not agentgateway; traffic would bypass LLM Guard "
+    assert "agentgateway-proxy" in parents, (
+        f"route attaches to {parents}, not agentgateway-proxy; traffic would bypass LLM Guard "
         "and the audit access log"
     )
 

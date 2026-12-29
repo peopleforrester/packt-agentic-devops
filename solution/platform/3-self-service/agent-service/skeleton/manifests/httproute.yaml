@@ -5,7 +5,7 @@
 #
 # kagent creates it. Not the Helm chart, the controller: when it reconciles an Agent CR it builds a
 # Deployment AND a Service, both named after the agent, in the agent's namespace. Verified in
-# kagent v0.9.9 source, go/core/internal/controller/translator/agent/manifest_builder.go
+# kagent v0.10.0 source, go/core/internal/controller/translator/agent/manifest_builder.go
 # (buildWorkloadObjects returns both, with objectMeta() taking Name from m.agent.GetName()) and
 # deployments.go, where the port is `port := int32(8080)` for both the container and the Service.
 #
@@ -32,6 +32,15 @@ spec:
         - path:
             type: PathPrefix
             value: /agents/${{ values.name }}
+      # The agent serves its A2A card at /.well-known/agent-card.json and nowhere else. Without this
+      # rewrite a client that asks for the card under the prefix gets an error, and an agent on
+      # kagent's Python runtime answers 404 to every call.
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
       backendRefs:
         - name: ${{ values.name }}
           port: 8080

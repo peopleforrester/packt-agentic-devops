@@ -26,7 +26,7 @@ uv run --with pytest --with pyyaml python -m pytest -q tests/test_contract.py
 They assert four things: the Agent, the route, the route path and the catalog entry all
 agree on one name; the platform `part-of` label is present; no scaffolder placeholder
 survived generation; and the controls the platform requires are intact, meaning the LLM
-Guard annotation, OpenTelemetry injection, an agentgateway parent, and the shared
+Guard annotation, OpenTelemetry injection, the `agentgateway-proxy` parent, and the shared
 backend, which is the Service kagent creates named after this agent, on port 8080.
 
 If they pass and the Application is still unhealthy, the problem is in the cluster rather
