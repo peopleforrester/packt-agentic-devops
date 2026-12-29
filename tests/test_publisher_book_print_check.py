@@ -24,6 +24,9 @@ PATCHES_README = os.path.join(REPO_ROOT, "publisher-patches", "README.md")
 CLUSTER = "adwc-book-print"
 PROFILE = "accen-dev"
 PUBLISHER_SHA = "1131e55eb8b4aed627fda4a7f6cfe6a0da581ee9"
+# The run's own load balancer, and one in another VPC of the same AWS account, which is shared.
+LOAD_BALANCER = "loadbalancer/recorded"
+SOMEONE_ELSES = {"loadbalancer/someone-elses": "vpc-someone-elses"}
 AUDIT_TEST = "tests/test_phase_8_governance.py::test_loki_has_attributable_agent_tool_invocations"
 
 # Every check the run reports, in order, with the test file a gate runs.
@@ -68,6 +71,9 @@ def save():
 
 def after(flag):
     return args[args.index(flag) + 1] if flag in args else ""
+
+def our_load_balancers():
+    return [arn for arn, vpc in state["load_balancers"].items() if vpc == "vpc-recorded"]
 
 def forwarding():
     path = os.path.join(root, "forwards")
@@ -117,13 +123,15 @@ elif tool == "terraform":
             sys.exit(1)
         state["cluster"] = False
         save()
-        if state["groups"] and "-target=module.eks" not in args:
+        if (state["groups"] or our_load_balancers()) and "-target=module.eks" not in args:
             sys.exit("DependencyViolation: the vpc has dependencies and cannot be deleted")
     elif "list" in args and state["cluster"]:
         print("module.eks.aws_eks_cluster.this[0]")
 elif tool == "aws":
-    if fail == "leftovers" and "describe-volumes" in args and not state["cluster"]:
+    if fail.startswith("unanswered:") and fail.split(":")[1] in args and not state["cluster"]:
         sys.exit("ExpiredToken")
+    if fail.startswith("delete-") and fail in args:
+        sys.exit("OperationNotPermitted")
     if "list-clusters" in args and state["cluster"]:
         print("{CLUSTER}")
     elif "update-kubeconfig" in args:
@@ -136,6 +144,13 @@ elif tool == "aws":
         print("sg-recorded")
     elif "delete-security-group" in args:
         state["groups"] = state["cluster"]
+        save()
+    elif "describe-load-balancers" in args:
+        query = after("--query")
+        print("\\t".join(arn for arn, vpc in state["load_balancers"].items()
+                        if "VpcId==" not in query or "VpcId=='" + vpc + "'" in query))
+    elif "delete-load-balancer" in args:
+        del state["load_balancers"][after("--load-balancer-arn")]
         save()
     elif "describe-volumes" in args and state["volume"]:
         print("vol-recorded")
@@ -154,6 +169,12 @@ elif tool == "helm":
 elif tool == "kubectl":
     if "view" in args:
         print("https://other" if fail == "endpoint" else "https://endpoint")
+    elif "delete" in args and "gateways.gateway.networking.k8s.io" in args:
+        # The controller removes a deleted Gateway's load balancer, while there is a cluster to run it.
+        if state["cluster"] and fail not in ("controller", "delete-load-balancer"):
+            for arn in our_load_balancers():
+                del state["load_balancers"][arn]
+            save()
     elif "port-forward" in args:
         record("forwards", str(os.getpid()))
         time.sleep(0 if fail == "forward" else 60)
@@ -202,8 +223,9 @@ elif tool == "uv":
     open(report, "w").write("<testsuites><testsuite>" + cases + "</testsuite></testsuites>")
     sys.exit(1 if fail == name else 0)
 elif tool == "seed-gitea.sh" and fail != "seed-gitea":
-    # The load balancer controller arrives with the platform and makes its security groups.
+    # The load balancer controller arrives with the platform and makes a load balancer and its groups.
     state["groups"] = True
+    state["load_balancers"]["{LOAD_BALANCER}"] = "vpc-recorded"
     save()
 elif tool == "invoke_agent.sh" and fail == "hang":
     time.sleep(60)
@@ -272,7 +294,8 @@ class Run:
 
     def cloud(self, cluster):
         (self.dir / "cloud.json").write_text(
-            json.dumps({"cluster": cluster, "volume": False, "log_group": False, "groups": False}))
+            json.dumps({"cluster": cluster, "volume": False, "log_group": False, "groups": False,
+                        "load_balancers": SOMEONE_ELSES}))
 
     def state(self):
         return json.loads((self.dir / "cloud.json").read_text())
@@ -295,7 +318,8 @@ def check(tmp_path):
 
 
 def _assert_nothing_left(check):
-    assert check.state() == {"cluster": False, "volume": False, "log_group": False, "groups": False}
+    assert check.state() == {"cluster": False, "volume": False, "log_group": False, "groups": False,
+                             "load_balancers": SOMEONE_ELSES}
     assert not check.work.exists(), "the Terraform state is only dropped once nothing is left"
 
 
@@ -471,9 +495,38 @@ def test_a_failed_destroy_is_reported_and_down_finishes_it(check):
     _assert_nothing_left(check)
 
 
-def test_a_teardown_that_cannot_ask_aws_does_not_report_clean(check):
-    result = check("run", fail="leftovers")
+def test_a_load_balancer_the_controller_does_not_remove_is_deleted(check):
+    # Terraform does not know it, and it holds the VPC.
+    result = check("run", fail="controller")
+    assert result.returncode == 0, result.stderr
+    deleted, = check.calls("aws", "delete-load-balancer")
+    assert deleted.split()[-1] == LOAD_BALANCER
+    _assert_nothing_left(check)
+
+
+@pytest.mark.parametrize("fail, left", [
+    ("destroy", [CLUSTER, "vol-recorded", f"/aws/eks/{CLUSTER}/cluster", "module.eks.aws_eks_cluster.this[0]"]),
+    ("delete-load-balancer", [LOAD_BALANCER]),
+    ("delete-volume", ["vol-recorded"]),
+    ("delete-log-group", [f"/aws/eks/{CLUSTER}/cluster"]),
+])
+def test_what_aws_still_lists_is_named_and_down_removes_it(check, fail, left):
+    result = check("run", fail=fail)
+    assert result.returncode != 0, "every check passed, and something is still there"
+    assert "REMOVED" not in result.stderr
+    _, reported = result.stderr.split("STILL THERE, run: ")
+    assert reported.splitlines()[1:] == left
+
+    result = check("down")
+    assert result.returncode == 0, result.stderr
+    _assert_nothing_left(check)
+
+
+@pytest.mark.parametrize("listing", ["describe-load-balancers", "describe-volumes", "describe-log-groups"])
+def test_a_teardown_that_cannot_ask_aws_does_not_report_clean(check, listing):
+    result = check("run", fail=f"unanswered:{listing}")
     assert result.returncode != 0
+    assert "AWS did not answer" in result.stderr
     assert check.work.exists()
 
 
