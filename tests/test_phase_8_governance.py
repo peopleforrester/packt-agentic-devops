@@ -80,19 +80,21 @@ AUDIT_WINDOW_SECONDS = 24 * 3600
 
 
 def loki_audit_query_args(now=None):
-    """The URL and curl arguments that ask Loki for the audit lines in the window ending at now.
+    """The URL and curl arguments that ask Loki for the audit lines in the window ending just after now.
 
     A log selector has to go to /loki/api/v1/query_range. Sent to /loki/api/v1/query, Loki answers
     HTTP 400, "log queries are not supported as an instant query type", which this test used to
     report as missing audit lines. scripts/verify_audit_event.py queries the same way.
     """
-    end = time.time() if now is None else now
+    # Loki leaves out a line at or after `end`, and the shipper stamps its lines with the current
+    # second, so the window ends one second after the start of the second it is asked in.
+    end = int(time.time() if now is None else now) + 1
     start = end - AUDIT_WINDOW_SECONDS
     return LOKI_QUERY_RANGE_URL, [
         "--get",
         "--data-urlencode", f"query={AUDIT_QUERY}",
-        "--data-urlencode", f"start={int(start) * 10**9}",
-        "--data-urlencode", f"end={int(end) * 10**9}",
+        "--data-urlencode", f"start={start * 10**9}",
+        "--data-urlencode", f"end={end * 10**9}",
         "--data-urlencode", "limit=1000",
     ]
 

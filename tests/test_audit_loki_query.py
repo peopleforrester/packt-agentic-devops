@@ -31,8 +31,19 @@ def test_audit_query_names_the_shipper_stream_and_a_window():
     params = _params(curl_args)
     assert params["query"] == '{job="claude-audit"}'
     start, end = int(params["start"]), int(params["end"])
-    assert end == 1_800_000_000 * 10**9, "end is not the given time in nanoseconds"
-    assert start == end - phase8.AUDIT_WINDOW_SECONDS * 10**9
+    assert end - start == phase8.AUDIT_WINDOW_SECONDS * 10**9
+
+
+def test_audit_window_holds_lines_shipped_in_the_second_it_is_asked():
+    """ship-audit-to-loki.sh stamps every line with the current second plus the line's index in ns.
+
+    Loki leaves out a line at or after `end`. A window ending at the start of the current second
+    therefore misses everything shipped in it, which failed the phase 8 test on the publisher's
+    cluster on 2026-12-29.
+    """
+    _url, curl_args = phase8.loki_audit_query_args(now=1_800_000_000.25)
+    last_line = 1_800_000_000 * 10**9 + 999_999_999
+    assert int(_params(curl_args)["end"]) > last_line
 
 
 def test_phase_8_loki_test_builds_its_query_from_the_helper():
