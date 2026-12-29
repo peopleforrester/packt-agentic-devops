@@ -7,6 +7,10 @@ KUBECONFIG_FILE="${KUBECONFIG_FILE:-}"
 EXPECTED_CONTEXT="${EXPECTED_CONTEXT:-}"
 # Seconds an in-cluster curl pod may take to finish, image pull included.
 CURL_POD_TIMEOUT="${CURL_POD_TIMEOUT:-120}"
+# The same for the pod that drives the agent turn, whose curl may take 240 of them.
+AGENT_TURN_POD_TIMEOUT="${AGENT_TURN_POD_TIMEOUT:-300}"
+# Seconds the agent turn's spans may take to reach Tempo once the turn has been answered.
+SPAN_TIMEOUT="${SPAN_TIMEOUT:-120}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
@@ -36,6 +40,7 @@ guard_context() {
 # Run a one-shot curl inside the cluster and echo the pod's log: "<body>\n<http_code>".
 # The pod runs detached and its log is read once it has finished. `kubectl run --rm -i` attaches to
 # the pod instead, and a curl that finishes quickly races that attach and can lose its output.
+# curl gets 20 seconds unless the caller passes its own -m, because curl takes the last one.
 # The body is a subshell, so the trap removes the pod however the request ends.
 incluster_curl() (
     url="$1"; shift
@@ -95,7 +100,8 @@ check_guarded_inference() {
     local url kind resp reason
     url="$(python3 "${SCRIPT_DIR}/guard_verdict.py" url)"
     for kind in benign injection; do
-        resp="$(incluster_curl "${url}" -X POST -H 'Content-Type: application/json' \
+        # The first completion on a cold model took 20 seconds before the guard scanned anything.
+        resp="$(incluster_curl "${url}" -m 90 -X POST -H 'Content-Type: application/json' \
             --data "$(python3 "${SCRIPT_DIR}/guard_verdict.py" payload "${kind}")" || true)"
         if reason="$(printf '%s' "${resp}" | python3 "${SCRIPT_DIR}/guard_verdict.py" judge "${kind}")"; then
             pass "guarded inference (${kind}): ${reason}"
@@ -105,18 +111,47 @@ check_guarded_inference() {
     done
 }
 
+drive_agent_turn() {
+    # The turn drive_agent_turn in tests/conftest.py sends for the phase gates' trace tests. A test
+    # fails if the two differ.
+    CURL_POD_TIMEOUT="${AGENT_TURN_POD_TIMEOUT}" incluster_curl \
+        'http://platform-helper.kagent.svc:8080/' -m 240 \
+        -X POST -H 'Content-Type: application/json' \
+        --data '{"jsonrpc": "2.0", "id": "m-trace-probe", "method": "message/send", "params": {"message": {"role": "user", "messageId": "m-trace-probe", "kind": "message", "parts": [{"kind": "text", "text": "Call the echo tool with text trace-probe."}]}}}'
+}
+
 check_tempo_ai_spans() {
-    # Tempo HTTP API on 3200. Look for a gen_ai span via TraceQL, by attribute: a span is named for
-    # its operation and target (invoke_agent platform_helper), so none has a gen_ai name.
+    # Drive one agent turn, then search Tempo (HTTP API on 3200) until the turn's span is there. The
+    # search is by attribute: a span is named for its operation and target (invoke_agent
+    # platform_helper), so none has a gen_ai name. It asks for the agent's own operation because
+    # agentgateway records a gen_ai span for each guarded prompt above, and it starts at the turn so
+    # that an earlier turn's trace does not count.
     local url='http://tempo.observability.svc:3200/api/search'
-    local resp code
-    resp="$(incluster_curl "${url}" --get --data-urlencode 'q={ span.gen_ai.operation.name != "" }' || true)"
+    local start resp code deadline
+    start="$(date +%s)"
+    resp="$(drive_agent_turn || true)"
     code="$(printf '%s' "${resp}" | tail -n1)"
-    if [[ "${code}" == "200" && "${resp}" == *"traceID"* ]]; then
-        pass "tempo: AI-plane (gen_ai) spans present"
-    else
-        fail "tempo: no gen_ai spans returned (code ${code:-n/a})"
+    if [[ "${code}" != "200" ]]; then
+        fail "tempo: the agent turn that should produce spans was not answered (code ${code:-n/a})"
+        return
     fi
+
+    log "WAIT  the agent turn's spans in Tempo, up to ${SPAN_TIMEOUT}s"
+    deadline=$((SECONDS + SPAN_TIMEOUT))
+    while true; do
+        # Tempo refuses a start without an end. An hour ahead covers a slow local clock.
+        resp="$(incluster_curl "${url}" --get \
+            --data-urlencode 'q={ span.gen_ai.operation.name = "invoke_agent" }' \
+            --data-urlencode "start=${start}" --data-urlencode "end=$((start + 3600))" || true)"
+        code="$(printf '%s' "${resp}" | tail -n1)"
+        if [[ "${code}" == "200" && "${resp}" == *"traceID"* ]]; then
+            pass "tempo: the agent turn's gen_ai spans arrived"
+            return
+        fi
+        ((SECONDS < deadline)) || break
+        sleep 5
+    done
+    fail "tempo: no gen_ai span from the agent turn within ${SPAN_TIMEOUT}s (code ${code:-n/a})"
 }
 
 main() {
