@@ -764,3 +764,21 @@ Answer: through nunjucks' `dump` filter, which is JSON.stringify. A JSON string 
 Decided by: hecaton's run on #153.
 
 What it changes: `catalog-info.yaml`, `manifests/agent.yaml` and `manifests/httproute.yaml` in the skeleton. `tests/test_agent_service_skeleton.py` renders them with such values. The skeleton was also rendered once with the nunjucks file from scaffolder backend 4.0.0, and the catalog entry passed the schema check in `@backstage/catalog-model` 1.9.0. Backstage itself was not run. The publisher's skeleton still pastes the values in.
+
+## The smoke test's trace check counts only the agent turn it drives (issue #150)
+
+Date: 2026-12-29
+
+Question: the smoke test's Tempo check read whatever traces were already there. After it drives an agent turn, which spans count as that turn's?
+
+Answer: a span whose `gen_ai.operation.name` is `invoke_agent`, in a trace no older than the moment the turn was sent. The phase gates' search, any span with `gen_ai.operation.name`, can pass without the turn.
+
+- agentgateway v1.5.0 has `gen_ai.operation.name` among its trace attributes and samples every request here, so the guarded prompts the smoke test sends just before can match that search with agent tracing off.
+- Tempo 2.9.0 was run on one host with the config the vendored chart renders. The old search returned a ten-minute-old agent trace. The same search with a `start` left it out, and a span sent afterwards was found 14 seconds later.
+- Tempo answers 400 to a `start` with no `end`. The end is an hour ahead, so a local clock that runs slow does not hide the turn.
+
+The guarded prompts get 90 seconds of curl time and the turn 240, as in the phase gates. The turn's request is written out in the script a second time, and a test compares it with the gates' own.
+
+Decided by: hecaton's run on #150.
+
+What it changes: a smoke test of a healthy platform takes longer by one agent turn and the wait for its span, which can last 120 seconds. `tests/test_smoke_test.py` runs the script and the gates' helpers against one stand-in kubectl and compares what they send. No cluster has run this. The `agent_traffic` fixture still accepts any span with the attribute, and the publisher's smoke test still has both defects.
