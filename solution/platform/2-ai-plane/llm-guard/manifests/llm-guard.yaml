@@ -159,7 +159,10 @@ spec:
               # has 8 seconds for all of them. At one CPU a system prompt alone took 2 to 6 seconds
               # on a workstation, and at two it took 1 to 2, both with a classifier thread per core.
               cpu: "2"
-              memory: "2Gi"
+              # Loading the model takes more memory than scanning with it, and most on a first start,
+              # which has just downloaded it. Process memory peaked at 1.8 to 2.1 GiB there and
+              # settled at about 1.7, and at a 2Gi limit the kernel killed the container.
+              memory: "3Gi"
           # With lazy_load false the server binds only after the models load, which includes
           # their first download. Up to ten minutes before liveness may restart it.
           startupProbe:

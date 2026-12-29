@@ -560,3 +560,14 @@ def test_the_scanner_starts_through_the_script_that_sets_the_classifiers_threads
     config = yaml.safe_load(_one(docs, "ConfigMap", "llm-guard-scanners")["data"]["scanners.yml"])
     types = {s["type"] for s in config["input_scanners"] + config["output_scanners"]}
     assert types == {"InvisibleText", "PromptInjection", "Regex"}
+
+
+def test_the_scanner_has_the_memory_a_first_start_needs():
+    """A first start took up to 2.1 GiB while it loaded the model, and was killed at a 2Gi limit.
+
+    tests/network/test_llm_guard_first_start.py runs that start on the shipped image.
+    """
+    container = _one(_docs(SCANNER_MANIFEST), "Deployment", "llm-guard")[
+        "spec"]["template"]["spec"]["containers"][0]
+    limit = container["resources"]["limits"]["memory"]
+    assert limit.endswith("Gi") and int(limit.removesuffix("Gi")) >= 3, limit

@@ -731,3 +731,21 @@ The skeleton's contract test now expects the `agentgateway-proxy` parent its rou
 Decided by: hecaton's run on #145.
 
 What it changes: `tests/test_agent_service_skeleton.py` renders the skeleton and runs its contract test without a cluster. `tests/network/test_agent_service_route.py` sends requests through the rendered route to the pinned agent image in the E2E command. The card still names the agent's in-cluster address, because kagent writes it. No cluster has run any of this.
+
+## LLM Guard's memory limit is 3 GiB, because a first start needs more than 2 (issue #147)
+
+Date: 2026-12-29
+
+Question: the shipped LLM Guard was killed for memory once, on a first start with an empty model directory at the manifest's 2 GiB limit. Does that happen again, and what stops it?
+
+Answer: it happens again, and a limit of 3 GiB stops it. The shipped image and config were run with rootless podman on one 24-core host, with no swap and a new model directory for each first start.
+
+- The kill comes after the download, while ONNX Runtime loads the model. Process memory goes from 0.5 GiB to about 2 GiB in one or two seconds. All of it is in use, so the kernel has no file cache left to drop.
+- At 2 GiB both first starts were killed with exit 137: one by hand, one in the test below.
+- Three first starts measured with larger limits peaked at 1,878, 1,922 and 2,140 MiB of process memory, and settled between 1,760 and 1,788 MiB.
+- With the model already there, the peak was 1,783 to 1,814 MiB. Those starts survived at 2 GiB with little to spare.
+- A separate container for the download would leave every later start that close to the limit, so the limit goes up and the pod keeps its one container.
+
+Decided by: hecaton's run on #147.
+
+What it changes: `limits.memory` goes from 2Gi to 3Gi. `tests/network/test_llm_guard_first_start.py` runs a first start at the manifest's limit in the E2E command, and the long chat test holds the scanner to that limit too. The memory request stays at 512Mi, which is less than the 1.7 GiB the scanner settles at, so the scheduler counts too little for it. No cluster has run any of this. The publisher's manifest still says 2Gi.

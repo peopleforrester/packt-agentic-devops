@@ -1,5 +1,5 @@
 # ABOUTME: Holds a 20-message chat through the shipped llm-guard-adapter and the real LLM Guard image,
-# ABOUTME: at the CPU limit and deadline the manifests set, and checks that no message skips its scan.
+# ABOUTME: at the limits and deadline the manifests set, and checks that no message skips its scan.
 #
 # agentgateway posts the whole conversation to the adapter on every turn, and the adapter has one
 # deadline for all of it. It remembers the messages it has scanned (packt-agentic-devops#141), and a
@@ -9,6 +9,7 @@
 # This needs rootless podman and the network: the scanner image comes from GHCR (6.9 GB unpacked) and
 # the scanner downloads its model from Hugging Face (0.7 GB). podman keeps both for the next run, the
 # model in the volume named below. scripts/run-network-tests.sh runs it; the Test command does not.
+import contextlib
 import json
 import os
 import subprocess
@@ -67,9 +68,16 @@ def _container(manifest, name):
     return container
 
 
-@pytest.fixture(scope="module")
-def scanner(tmp_path_factory):
-    """The shipped scanner image on the shipped config, held to the manifest's CPU limit."""
+def memory_limit():
+    """The manifest's memory limit for LLM Guard, in bytes."""
+    limit = _container(SCANNER_MANIFEST, "llm-guard")["resources"]["limits"]["memory"]
+    assert limit.endswith("Gi"), f"this test reads a limit in Gi, and the manifest has {limit}"
+    return int(limit.removesuffix("Gi")) * 2**30
+
+
+@contextlib.contextmanager
+def shipped_scanner(config, model_volume):
+    """The shipped scanner image on the shipped config, held to the manifest's CPU and memory limits."""
     assert _podman("info", "--format", "{{.Host.Security.Rootless}}") == "true", "podman must be rootless"
     shipped = _container(SCANNER_MANIFEST, "llm-guard")
     pod = _one(_docs(SCANNER_MANIFEST), "Deployment", "llm-guard")["spec"]["template"]["spec"]
@@ -78,7 +86,8 @@ def scanner(tmp_path_factory):
     for mount in shipped["volumeMounts"]:
         if mount["name"] not in config_maps:
             continue
-        files = tmp_path_factory.mktemp(mount["name"])
+        files = config / mount["name"]
+        files.mkdir()
         files.chmod(0o755)
         for key, text in _one(
             _docs(SCANNER_MANIFEST), "ConfigMap", config_maps[mount["name"]])["data"].items():
@@ -88,7 +97,7 @@ def scanner(tmp_path_factory):
     # to as many CPUs as the limit allows. Left to choose its thread count, ONNX Runtime would move
     # its threads off them again, one to each core of the host, so the call it does that with is
     # refused.
-    seccomp = tmp_path_factory.mktemp("seccomp") / "seccomp.json"
+    seccomp = config / "seccomp.json"
     seccomp.write_text(json.dumps({
         "defaultAction": "SCMP_ACT_ALLOW",
         "syscalls": [{"names": ["sched_setaffinity"], "action": "SCMP_ACT_ERRNO", "errnoRet": 1}],
@@ -104,7 +113,9 @@ def scanner(tmp_path_factory):
          "--log-driver=k8s-file", f"--user={shipped['securityContext']['runAsUser']}",
          "--read-only", "--read-only-tmpfs=false", "--cap-drop=ALL",
          f"--security-opt=seccomp={seccomp}", *env, *command,
-         f"--volume={MODEL_VOLUME}:/tmp:U", *mounts,
+         # The same figure for both leaves no swap, as in a pod.
+         f"--memory={memory_limit()}b", f"--memory-swap={memory_limit()}b",
+         f"--volume={model_volume}:/tmp:U", *mounts,
          "--publish=127.0.0.1::8000", shipped["image"]],
         capture_output=True, text=True, timeout=120,
     )
@@ -118,18 +129,28 @@ def scanner(tmp_path_factory):
                 with urllib.request.urlopen(url + "/healthz", timeout=2):
                     break
             except OSError:
-                state = _podman("inspect", container, "--format", "{{.State.Status}}")
-                if state != "running" or time.monotonic() > deadline:
+                state = _podman(
+                    "inspect", container, "--format",
+                    "{{.State.Status}}, exit code {{.State.ExitCode}}, out of memory: {{.State.OOMKilled}}",
+                )
+                if not state.startswith("running") or time.monotonic() > deadline:
                     logs = subprocess.run(
                         ["podman", "logs", "--tail", "40", container],
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60,
                     ).stdout
-                    pytest.fail(f"LLM Guard is {state} and never answered:\n{logs}")
+                    pytest.fail(f"LLM Guard never answered ({state}):\n{logs}")
                 time.sleep(1)
-        yield container, url, _cpu_seconds_by_thread(container)
+        yield container, url
     finally:
         # Nothing in the container outlives the tests, so there is nothing to wait for.
         _podman("rm", "--force", "--time=0", container)
+
+
+@pytest.fixture(scope="module")
+def scanner(tmp_path_factory):
+    with shipped_scanner(tmp_path_factory.mktemp("scanner"), MODEL_VOLUME) as (container, url):
+        # What each thread had used before the first scan, for the test that counts threads.
+        yield container, url, _cpu_seconds_by_thread(container)
 
 
 @pytest.fixture
