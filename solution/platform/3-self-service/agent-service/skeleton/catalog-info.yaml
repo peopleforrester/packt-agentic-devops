@@ -1,11 +1,11 @@
 apiVersion: backstage.io/v1alpha1
 kind: Component
 metadata:
-  name: ${{ values.name }}
-  description: ${{ values.description }}
+  name: ${{ values.name | dump }}
+  description: ${{ values.description | default("") | dump }}
   annotations:
-    argocd/app-name: ${{ values.name }}
+    argocd/app-name: ${{ values.name | dump }}
 spec:
   type: service
   lifecycle: experimental
-  owner: ${{ values.owner }}
+  owner: ${{ values.owner | dump }}

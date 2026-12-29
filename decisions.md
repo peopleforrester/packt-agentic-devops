@@ -747,3 +747,20 @@ Answer: they describe the repository after the series, because `prompt-library-a
 Decided by: hecaton's run on #143.
 
 What it changes: the Errata section has 67 rows and the draft will have 69. The two left out are the ones the series fixes. The series and its tree are unchanged. `tests/test_publisher_patches.py` fails if a patch's page 177 row says again that the adapter does not ship, or if the rows for pages 166 and 222 stop matching the patches they describe.
+
+## The agent-service skeleton quotes every form value with `dump` (issue #153)
+
+Date: 2026-12-29
+
+Question: a system message of two lines, or a description such as `Triage: incidents`, gave the generated repository YAML that nothing could parse. How does a form value get into the skeleton's YAML files?
+
+Answer: through nunjucks' `dump` filter, which is JSON.stringify. A JSON string is a quoted YAML string, so any text keeps its content.
+
+- Backstage 1.51.2 ships scaffolder backend 4.0.0. It renders the skeleton with autoescape off and the built-in filters on, so `dump` works there and values are otherwise pasted in as they are.
+- `indent(6)` under the block scalar would keep the message readable over several lines. A message whose first line is indented would still break the file, so the message is one quoted line with `\n` in it instead.
+- The rule covers the owner, the model config and the name too. The first two are free text, and the form accepts a name such as `123`, which unquoted YAML reads as a number.
+- The form does not require a description. A blank one was written as null, which the catalog's schema refuses with "/metadata/description must be string". `default("")` makes it an empty string.
+
+Decided by: hecaton's run on #153.
+
+What it changes: `catalog-info.yaml`, `manifests/agent.yaml` and `manifests/httproute.yaml` in the skeleton. `tests/test_agent_service_skeleton.py` renders them with such values. The skeleton was also rendered once with the nunjucks file from scaffolder backend 4.0.0, and the catalog entry passed the schema check in `@backstage/catalog-model` 1.9.0. Backstage itself was not run. The publisher's skeleton still pastes the values in.

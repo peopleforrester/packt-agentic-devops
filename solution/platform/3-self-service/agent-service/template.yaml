@@ -78,6 +78,9 @@ spec:
       action: fetch:template
       input:
         url: ./skeleton
+        # The skeleton's YAML files put each value through `dump`, which writes it as a quoted JSON
+        # string. Backstage pastes in plain text otherwise, and a colon or a second line breaks the
+        # file.
         values:
           name: ${{ parameters.name }}
           description: ${{ parameters.description }}

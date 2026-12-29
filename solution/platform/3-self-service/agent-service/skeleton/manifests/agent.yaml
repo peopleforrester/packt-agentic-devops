@@ -3,7 +3,7 @@
 apiVersion: kagent.dev/v1alpha2
 kind: Agent
 metadata:
-  name: ${{ values.name }}
+  name: ${{ values.name | dump }}
   namespace: kagent
   labels:
     app.kubernetes.io/part-of: agentic-platform
@@ -13,6 +13,5 @@ metadata:
 spec:
   type: Declarative
   declarative:
-    modelConfig: ${{ values.modelConfig }}
-    systemMessage: |
-      ${{ values.systemMessage }}
+    modelConfig: ${{ values.modelConfig | dump }}
+    systemMessage: ${{ values.systemMessage | dump }}
