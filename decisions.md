@@ -713,3 +713,21 @@ Answer: the two versions word it differently, and each repository quotes its own
 Decided by: hecaton's run on #142.
 
 What it changes: `tests/network/test_guard_fail_closed_body.py` runs the pinned image in the E2E command, so a re-pin that changes the wording fails there. The publisher's smoke test reads a finished pod's log. This repository's smoke test still attaches, and #144 has that change.
+
+## The generated route strips its prefix, at both kagent runtimes (issue #145)
+
+Date: 2026-12-29
+
+Question: the publisher's patch rewrites `/agents/<name>` to `/` because the agent answers 404 under the prefix. Is that so at kagent v0.10.0, and does this repository take the publisher's other golden-path fixes?
+
+Answer: the 404 holds for one of the two runtimes, and the rewrite is needed for both. Both agent images at 0.10.0 were run on one host and asked for the same things at the root and under the prefix.
+
+- The Go runtime, which v0.10.0 gives an Agent that names none, answers JSON-RPC on any path. It serves its agent card only at `/.well-known/agent-card.json`. Under the prefix, a request for the card gets a JSON-RPC `invalid request` error with status 200, so an A2A client cannot discover the agent through the gateway.
+- The Python runtime, the default at the publisher's v0.9.9, answers 404 to both under the prefix.
+- With the rewrite, agentgateway v1.5.0 in front of the Go image returned the card and answered the call.
+
+The skeleton's contract test now expects the `agentgateway-proxy` parent its route has. The generated Application carries the two labels the book prints, `agentic-platform.io/repository` and `app.kubernetes.io/managed-by`.
+
+Decided by: hecaton's run on #145.
+
+What it changes: `tests/test_agent_service_skeleton.py` renders the skeleton and runs its contract test without a cluster. `tests/network/test_agent_service_route.py` sends requests through the rendered route to the pinned agent image in the E2E command. The card still names the agent's in-cluster address, because kagent writes it. No cluster has run any of this.
