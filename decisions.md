@@ -677,3 +677,22 @@ What it changes: a turn costs the scans of the messages added since the last one
 This was measured on 2026-12-29 on one host, with the shipped image and config held to the manifest's limit of one CPU. A short message took about 0.7 seconds, and 20 of them 13.9 seconds. The adapter without the store refused the test chat at 17 messages. With it, every turn of the 20-message chat was answered, and the scanner's log shows 20 prompt scans for 20 messages. `tests/network/test_llm_guard_long_chat.py` holds this in the E2E command. agentgateway was not part of that run, and no cluster has run it yet.
 
 The same 20 scans took 1.2 seconds with ONNX Runtime set to one thread. It starts one for each core of the host, whatever the CPU limit. LLM Guard has no setting for it, so that change is left to its own issue.
+
+## The scanner starts through a script that sets the classifier's thread count (issue #146)
+
+Date: 2026-12-29
+
+Question: ONNX Runtime runs the prompt-injection classifier on one thread per core of the node, whatever the container's CPU limit. LLM Guard's config has no key for the count. Where is it set?
+
+Answer: in `serve.py`, a short script in the ConfigMap `llm-guard-server`. It replaces the image's `entrypoint.sh`, sets the count on LLM Guard's model definition, and starts the same server with the same settings. The count is `OMP_NUM_THREADS`, which a test holds equal to the CPU limit.
+
+- A model definition's `kwargs` go to optimum, whose `session_options` argument reaches ONNX Runtime. Nothing in the image is patched.
+- The issue's measurement used a `sitecustomize.py`. Python prints an error raised in that file and carries on, so a broken one would start the scanner with the old thread count. If `serve.py` fails, or its mount is missing, the container does not start.
+- Changing ONNX Runtime's default options does not work: 1.22.0 hands out a copy.
+- `serve.py` covers PromptInjection, the only scanner in our config that loads a model. A test fails if another scanner is added.
+
+Decided by: hecaton's run on #146.
+
+What it changes: measured on one 16-CPU host with the shipped image and config, pinned to two CPUs. Before, a scan ran on 16 threads, and a freshly started adapter refused a 20-message chat at its deadline after 13 scans. After, a scan runs on two threads, and the same chat is answered on the first request, in about 1.9 seconds. `tests/network/test_llm_guard_long_chat.py` holds both in the E2E command. No cluster has run it yet.
+
+ONNX Runtime also uses the thread that asks for a scan. The adapter scans one message at a time for each request, so two chats scanned at the same moment use three threads between them.

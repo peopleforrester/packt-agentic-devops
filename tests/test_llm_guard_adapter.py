@@ -542,3 +542,21 @@ def test_the_scanner_has_the_cpu_an_agent_turn_needs():
     assert cpus >= 2
     env = {e["name"]: e.get("value") for e in container["env"]}
     assert env.get("OMP_NUM_THREADS") == str(cpus)
+
+
+def test_the_scanner_starts_through_the_script_that_sets_the_classifiers_threads():
+    """ONNX Runtime starts a thread per core of the node, and neither LLM Guard's config nor the
+    environment can tell it otherwise. tests/network counts the threads on the real image."""
+    docs = _docs(SCANNER_MANIFEST)
+    pod = _one(docs, "Deployment", "llm-guard")["spec"]["template"]["spec"]
+    (container,) = pod["containers"]
+    (key, script), = _one(docs, "ConfigMap", "llm-guard-server")["data"].items()
+    mounts = {m["name"]: m["mountPath"] for m in container["volumeMounts"]}
+    volume = next(v for v in pod["volumes"] if v.get("configMap", {}).get("name") == "llm-guard-server")
+    assert container["command"] == ["python", os.path.join(mounts[volume["name"]], key)]
+    compile(script, key, "exec")
+    assert 'intra_op_num_threads = int(os.environ["OMP_NUM_THREADS"])' in script
+    # The script covers the prompt-injection model alone, so no other scanner may load one.
+    config = yaml.safe_load(_one(docs, "ConfigMap", "llm-guard-scanners")["data"]["scanners.yml"])
+    types = {s["type"] for s in config["input_scanners"] + config["output_scanners"]}
+    assert types == {"InvisibleText", "PromptInjection", "Regex"}
