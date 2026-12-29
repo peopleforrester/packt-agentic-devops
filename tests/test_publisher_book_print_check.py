@@ -179,6 +179,10 @@ elif tool == "kubectl":
         record("forwards", str(os.getpid()))
         time.sleep(0 if fail == "forward" else 60)
     elif "run" in args and "route-check" in args:
+        with open(os.path.join(root, "calls")) as log:
+            asked = sum(" run route-check " in line for line in log)
+        if fail == "output-lost" or (fail == "output-lost-once" and asked == 1):
+            sys.exit(print('pod "route-check" deleted from kagent namespace'))
         print("upstream connect error" if fail == "page-135-route" else
               '{{"object":"list","data":[{{"id":"qwen3-1.7b","object":"model"}}]}}pod "route-check" deleted')
     elif "application" in args:
@@ -451,6 +455,20 @@ def test_a_check_that_could_not_be_made_is_not_a_pass(check, fail, failed):
     result = check("run", fail=fail)
     assert result.returncode != 0
     assert {name for name, verdict in _verdicts(result).items() if verdict == "FAIL"} == failed, result.stderr
+
+
+def test_the_route_check_asks_again_when_kubectl_loses_the_output(check):
+    """`kubectl run -i` races the pod it starts, and can return without what curl printed."""
+    result = check("run", fail="output-lost-once")
+    assert result.returncode == 0, result.stderr
+    assert len(check.calls("kubectl", "run", "route-check")) == 2
+
+
+def test_a_route_check_with_no_output_at_all_is_not_a_pass(check):
+    result = check("run", fail="output-lost")
+    assert result.returncode != 0
+    assert _verdicts(result) == {**dict.fromkeys(CHECKS, "PASS"), "page-135-route": "FAIL"}
+    assert len(check.calls("kubectl", "run", "route-check")) == 3
 
 
 def test_an_interrupted_run_tears_down_and_leaves_no_port_forward(check):

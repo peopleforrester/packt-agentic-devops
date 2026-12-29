@@ -1,0 +1,94 @@
+From 79edb90d1c58e2feb349251fe38f64353c2b17fe Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Tue, 29 Dec 2026 01:13:43 -0500
+Subject: [PATCH] Give a generated service the addresses Argo CD and Backstage
+ can use
+
+Two addresses stopped the golden path after the repository was published.
+
+The ApplicationSet set no clone protocol, so Argo CD used the repository's
+SSH address, and the agent-services project refused it. It now uses the
+HTTP address page 232 prints.
+
+The template gave the catalog file as /catalog-info.yaml. Backstage resolves
+a leading slash from the repository's root, which dropped the branch from
+the URL, and the last step of the form failed with 400.
+---
+ .../agent-service/template.yaml               |  4 +++-
+ .../3-self-service/applicationset.yaml        |  6 ++++-
+ tests/test_matches_print.py                   | 23 +++++++++++++++++++
+ 3 files changed, 31 insertions(+), 2 deletions(-)
+
+diff --git a/solution/platform/3-self-service/agent-service/template.yaml b/solution/platform/3-self-service/agent-service/template.yaml
+index ffe5f59..7b3d0af 100644
+--- a/solution/platform/3-self-service/agent-service/template.yaml
++++ b/solution/platform/3-self-service/agent-service/template.yaml
+@@ -98,7 +98,9 @@ spec:
+       action: catalog:register
+       input:
+         repoContentsUrl: ${{ steps.publish.output.repoContentsUrl }}
+-        catalogInfoPath: /catalog-info.yaml
++        # No leading slash. publish:gitea returns <repo>/src/branch/main/, and Backstage resolves a
++        # path with a slash from the repository's root, which drops the branch from the URL.
++        catalogInfoPath: catalog-info.yaml
+   output:
+     links:
+       - title: Repository
+diff --git a/solution/platform/3-self-service/applicationset.yaml b/solution/platform/3-self-service/applicationset.yaml
+index 069459c..1c1dc24 100644
+--- a/solution/platform/3-self-service/applicationset.yaml
++++ b/solution/platform/3-self-service/applicationset.yaml
+@@ -18,6 +18,9 @@ spec:
+     - missingkey=error
+   generators:
+     - scmProvider:
++        # Unset, the generator returns the repository's SSH address, which this platform serves
++        # nowhere and the agent-services project refuses.
++        cloneProtocol: https
+         gitea:
+           # The org the golden-path scaffolder publishes generated agent repos under, and
+           # that this generator scans for repos carrying a root manifests/ dir. It is the
+@@ -49,7 +52,8 @@ spec:
+       # Application from a template that appears to hand out far less.
+       project: agent-services
+       source:
+-        repoURL: "{{ .url }}"
++        # For Gitea, Argo CD fills url with the repository's page, which has no .git suffix.
++        repoURL: "{{ .url }}.git"
+         targetRevision: "{{ .branch }}"
+         path: manifests
+       destination:
+diff --git a/tests/test_matches_print.py b/tests/test_matches_print.py
+index cffcf30..877bda6 100644
+--- a/tests/test_matches_print.py
++++ b/tests/test_matches_print.py
+@@ -159,3 +159,26 @@ def test_the_request_identifier_reaches_the_span_attribute_the_book_queries():
+     assert "transform/request_id" in config["service"]["pipelines"]["traces"]["processors"]
+     statements = config["processors"]["transform/request_id"]["trace_statements"][0]["statements"]
+     assert statements == [f'set(attributes["request.id"], attributes["{captured}"][0])']
++
++
++def test_a_generated_application_reads_the_address_the_book_prints():
++    """Page 232 expects http://gitea-http.gitea.svc:3000/agents/incident-triage.git.
++
++    Argo CD's Gitea generator fills `url` with the SSH address unless cloneProtocol is https, and
++    then with the repository's page, which has no .git suffix. The project allows neither the SSH
++    address nor its host, so every generated Application stopped at InvalidSpecError.
++    """
++    appset = yaml.safe_load(open(APPLICATIONSET))
++    assert appset["spec"]["generators"][0]["scmProvider"].get("cloneProtocol") == "https"
++    assert appset["spec"]["template"]["spec"]["source"]["repoURL"] == "{{ .url }}.git"
++
++
++def test_the_catalog_path_keeps_the_branch():
++    """Backstage resolves the path against publish:gitea's <repo>/src/branch/main/ address.
++
++    A leading slash means the repository's root, so the branch was dropped and the registration
++    step failed with 400 after the repository had been published.
++    """
++    template = yaml.safe_load(open(os.path.join(SELF_SERVICE, "agent-service", "template.yaml")))
++    (register,) = [s for s in template["spec"]["steps"] if s["action"] == "catalog:register"]
++    assert register["input"]["catalogInfoPath"] == "catalog-info.yaml"
+-- 
+2.47.3
+

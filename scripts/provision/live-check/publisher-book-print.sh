@@ -19,9 +19,9 @@
 # is shared. Each check's output and test report go to a dated folder in LIVE_CHECK_EVIDENCE_DIR,
 # which the teardown keeps.
 #
-# About two and a half hours, which is an estimate until it has run once, and under $4 at the rates in
-# the publisher's provision/README.md: $0.55 an hour, plus about $1.35 to pull 30 GB of images through
-# the NAT gateway.
+# About 80 minutes, which is what the run of 2026-12-29 took, and under $4 at the rates in the
+# publisher's provision/README.md: $0.55 an hour, plus about $1.35 to pull 30 GB of images through the
+# NAT gateway.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -76,7 +76,7 @@ usage() {
     cat >&2 <<EOF
 Usage: ${0##*/} run|down
 
-  run    build the cluster, run every check, remove the cluster (about two and a half hours)
+  run    build the cluster, run every check, remove the cluster (about 80 minutes)
   down   remove the cluster of a run that was killed, from the state it left in
          ${WORK}
 EOF
@@ -242,13 +242,19 @@ with_forward() {
     return "${rc}"
 }
 
-# Page 135, as printed. After Chapter 8 it answers with the model listing.
+# Page 135, as printed. After Chapter 8 it answers with the model listing. `kubectl run -i` races the
+# pod it starts and can return without what curl printed, which says nothing about the gateway, so a
+# call with no output is made again. Any answer at all is judged as it stands.
 route_check() {
-    local answer
-    answer="$(kubectl_ run route-check --rm -i --restart=Never \
-        -n kagent --image=curlimages/curl:8.12.1 -- \
-        sh -c 'curl -sS --max-time 5 http://agentgateway-proxy.agentgateway.svc/v1/models' </dev/null)" \
-        || return 1
+    local answer tries
+    for (( tries = 0; tries < 3; tries++ )); do
+        answer="$(kubectl_ run route-check --rm -i --restart=Never \
+            -n kagent --image=curlimages/curl:8.12.1 -- \
+            sh -c 'curl -sS --max-time 5 http://agentgateway-proxy.agentgateway.svc/v1/models' </dev/null)" \
+            || return 1
+        [[ "${answer}" == 'pod "route-check" deleted'* || -z "${answer}" ]] || break
+        printf 'kubectl returned nothing from the pod\n'
+    done
     printf '%s\n' "${answer}"
     grep -Eq '"object": ?"list"' <<<"${answer}" && grep -Eq '"id": ?"qwen3-1.7b"' <<<"${answer}"
 }

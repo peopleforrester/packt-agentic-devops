@@ -618,3 +618,20 @@ Answer: "a command whose words are encoded, evaluated or held in a variable cann
 Decided by: the coordinator under Michael's standing rules, not by Michael.
 
 What it changes: the command moves into its throwaway clone and starts `scripts/provision/live-check/publisher-book-print.sh` by that path, and the commit sha is written where it is used. Before, the script's path began with a variable and the sha was held in one. The script, the patches and the tree under test stay as they are.
+
+## The publisher's tree ships the prompt guard's adapter, and the cluster run goes again (issue #128, question 4296)
+
+Date: 2026-12-29
+
+Question: the first cluster run of the patched publisher tree failed 8 of its 20 checks. Which fixes join the series, and does the publisher's repository ship `llm-guard-adapter`, which page 166 of the book leaves for the reader to build?
+
+Answer: five patches join the series, and it ships the adapter. The coordinator's answer to question 4296 says to fix the causes in the patches and the test helper, then escalate the run again.
+
+- The adapter is the one decision D23 put in this repository. Without it the guard's Service does not exist, agentgateway v1.3.0 leaves the guard out, and the Phase 5 gate, which has to pass here, cannot. `llm-guard-adapter-does-not-ship.patch` stays first in the series, because it can still go to the publisher alone before the cluster run passes. The book's page 166 and the errata row for page 177 then disagree with the repository, so that row needs new text before it is pushed.
+- The model list, the two golden-path addresses and the curl helper each get their own patch, so one can be changed without the others.
+- `agent-policy-reports.patch` fixes something the run did not reach. Kyverno may not read kagent Agents, so no policy report could cover a generated service.
+- The page 135 check asks again, up to three times, when kubectl returns nothing. An answer of any kind is judged as it stands.
+
+Decided by: hecaton's run on #128, on the coordinator's answer to question 4296. Michael did not decide it.
+
+What it changes: the series is eighteen patches and gives tree `ad4ebbbb406665e3fde82216cfd72bc2dae293f4`. The five are tested without a cluster. The cluster run is escalated again for this tree, and `publisher-patches/README.md` records the pass once there is one.

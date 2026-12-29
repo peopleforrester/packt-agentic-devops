@@ -1,0 +1,93 @@
+From 196e2037c6a465de4f00dec0805b2e7d952f316f Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Tue, 29 Dec 2026 01:13:43 -0500
+Subject: [PATCH] Let Kyverno report on kagent Agents
+
+Two policies match Agents, but the chart lets the reports controller read
+only what the built-in view role reads, and that holds no custom resource.
+Kyverno therefore wrote no PolicyReport for any Agent, and
+tests/test_observability.py waits for one.
+
+The reports controller may now get, list and watch agents.kagent.dev. A test
+fails when a policy matches a custom kind the controller cannot read.
+---
+ .../1-foundation/kyverno/application.yaml     | 12 ++++++
+ tests/test_policy_report_permissions.py       | 43 +++++++++++++++++++
+ 2 files changed, 55 insertions(+)
+ create mode 100644 tests/test_policy_report_permissions.py
+
+diff --git a/solution/platform/1-foundation/kyverno/application.yaml b/solution/platform/1-foundation/kyverno/application.yaml
+index 93293bc..39bd7e4 100644
+--- a/solution/platform/1-foundation/kyverno/application.yaml
++++ b/solution/platform/1-foundation/kyverno/application.yaml
+@@ -14,6 +14,18 @@ spec:
+     # Chart version, not the app version. Chart 3.8.1 ships Kyverno app v1.18.1.
+     chart: kyverno
+     targetRevision: 3.8.1
++    helm:
++      valuesObject:
++        # Two policies match kagent Agents. The chart lets the reports controller read what the
++        # built-in `view` role reads, which holds no custom resource, so no PolicyReport ever covered
++        # an Agent: a missing report looks the same as an Agent nobody checked.
++        reportsController:
++          rbac:
++            clusterRole:
++              extraResources:
++                - apiGroups: ["kagent.dev"]
++                  resources: ["agents"]
++                  verbs: ["get", "list", "watch"]
+   destination:
+     server: https://kubernetes.default.svc
+     namespace: kyverno
+diff --git a/tests/test_policy_report_permissions.py b/tests/test_policy_report_permissions.py
+new file mode 100644
+index 0000000..a2c94ae
+--- /dev/null
++++ b/tests/test_policy_report_permissions.py
+@@ -0,0 +1,43 @@
++# ABOUTME: Holds Kyverno's reports controller to the custom resources the policies match, because it
++# ABOUTME: writes no PolicyReport for a kind it may not list, and says so only in its own log.
++import glob
++import os
++
++import yaml
++
++from conftest import REPO_ROOT
++
++PLATFORM = os.path.join(REPO_ROOT, "solution", "platform")
++KYVERNO = os.path.join(PLATFORM, "1-foundation", "kyverno", "application.yaml")
++
++
++def _custom_kinds_matched_by_policies():
++    """Every (group, kind) a ClusterPolicy matches by its full group/version/Kind name."""
++    found = set()
++    for path in glob.glob(os.path.join(PLATFORM, "*", "*", "manifests", "*.yaml")):
++        with open(path, encoding="utf-8") as handle:
++            for doc in yaml.safe_load_all(handle):
++                if not isinstance(doc, dict) or doc.get("kind") != "ClusterPolicy":
++                    continue
++                for rule in doc["spec"]["rules"]:
++                    for clause in rule["match"].get("any", []) + rule["match"].get("all", []):
++                        for kind in clause["resources"].get("kinds", []):
++                            if kind.count("/") == 2:
++                                group, _version, name = kind.split("/")
++                                found.add((group, name))
++    return found
++
++
++def test_the_reports_controller_may_read_every_custom_kind_a_policy_matches():
++    matched = _custom_kinds_matched_by_policies()
++    assert ("kagent.dev", "Agent") in matched, matched
++    with open(KYVERNO, encoding="utf-8") as handle:
++        source = yaml.safe_load(handle)["spec"]["source"]
++    rules = source["helm"]["valuesObject"]["reportsController"]["rbac"]["clusterRole"]["extraResources"]
++    readable = {
++        (group, resource)
++        for rule in rules if {"get", "list", "watch"} <= set(rule["verbs"])
++        for group in rule["apiGroups"] for resource in rule["resources"]
++    }
++    missing = {(group, kind) for group, kind in matched if (group, f"{kind.lower()}s") not in readable}
++    assert not missing, f"Kyverno cannot report on {missing}"
+-- 
+2.47.3
+

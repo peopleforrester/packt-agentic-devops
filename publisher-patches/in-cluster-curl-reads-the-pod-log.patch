@@ -1,0 +1,237 @@
+From 20c92fd31e5b4cc3f1b06009a9c87239c366ce7c Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Tue, 29 Dec 2026 01:13:43 -0500
+Subject: [PATCH] Read a test pod's output from its log instead of attaching to
+ it
+
+`kubectl run --rm -i` attaches to the pod it starts, and a curl that ends
+quickly races the attach. On a cluster on 2026-12-29 one phase gate got an
+empty body that way and another got a body with something after it, and both
+reported a working endpoint as broken.
+
+The helper now starts the pod, waits for it to finish, reads its log and
+deletes it. Each call has its own pod name. The guarded completion and the
+agent turn get more than 30 seconds, because the first completion on a cold
+model took 20.
+---
+ tests/conftest.py                   | 55 ++++++++---------
+ tests/test_conftest_helpers.py      | 96 +++++++++++++++++++++--------
+ tests/test_phase_5_agent_runtime.py |  2 +
+ 3 files changed, 95 insertions(+), 58 deletions(-)
+
+diff --git a/tests/conftest.py b/tests/conftest.py
+index 5e25fec..83eaf61 100644
+--- a/tests/conftest.py
++++ b/tests/conftest.py
+@@ -8,6 +8,7 @@ import re
+ import select
+ import subprocess
+ import time
++import uuid
+ from pathlib import Path
+ 
+ import pytest
+@@ -83,42 +84,34 @@ def crd_established(name):
+     return any(c.get("type") == "Established" and c.get("status") == "True" for c in conds)
+ 
+ 
+-# kubectl run --rm prints its deletion notice on STDOUT, appended to the container's output with
+-# no separator, so a JSON body comes back as `{...}\n200pod "x" deleted from ns namespace`. Both
+-# the current and older wordings are matched; the older kubectl stops at `deleted`.
+-_KUBECTL_DELETION_NOTICE = re.compile(
+-    r'\s*pod "[^"]+" deleted(?: from \S+ namespace)?\s*$'
+-)
+-
+-
+-def _clean_curl_output(stdout):
+-    """Return `body\ncode` with kubectl's trailing noise removed.
+-
+-    Anchored at the end, so the same words appearing inside a real payload (a log line or an event
+-    body about a deleted pod, which is exactly what some of these tests query for) are left alone.
+-    """
+-    return _KUBECTL_DELETION_NOTICE.sub("", stdout).rstrip("\n")
+-
+-
+ def incluster_curl(url, *curl_args, ns="default", timeout=120):
+-    """One-shot in-cluster curl. Returns stdout (body then a trailing http code).
++    """One-shot in-cluster curl. Returns the pod's log: the body, then a trailing http code.
+ 
+-    kubectl's own pod-deletion notice is stripped, because it lands on stdout with no separator
+-    and turns a parseable body into one that is not. A caller doing json.loads on the result got
+-    `Extra data: line 2 column 1` and read as a broken endpoint when the endpoint was fine.
++    The pod runs detached and its log is read once it has finished. `kubectl run --rm -i` attaches
++    to the pod instead, and a curl that finishes quickly races that attach. On 2026-12-29 one check
++    got an empty body that way and another got a body with something after it, from endpoints that
++    were fine.
+     """
+-    pod = "phasetest-curl-" + str(abs(hash(url)) % 100000)
+-    # The -i is required, not cosmetic: `kubectl run --rm` only streams the container's
+-    # stdout back (and reliably deletes the pod) when attached. Drop it and this returns
+-    # an empty string even when curl ran fine, silently breaking every check that parses
+-    # the body. It is not about curl reading stdin; curl reads none.
+-    res = kubectl(
+-        "run", pod, "-n", ns, "--rm", "-i", "--restart=Never",
++    pod = f"phasetest-curl-{uuid.uuid4().hex[:8]}"
++    kubectl(
++        "run", pod, "-n", ns, "--restart=Never",
+         "--image=curlimages/curl:8.12.1", "--command", "--",
+         "curl", "-sS", "-m", "30", "-w", "\\n%{http_code}", *curl_args, url,
+-        check=False, timeout=timeout,
+     )
+-    return _clean_curl_output(res.stdout)
++    try:
++        deadline = time.monotonic() + timeout
++        phase = ""
++        while phase not in ("Succeeded", "Failed"):
++            if time.monotonic() > deadline:
++                raise AssertionError(f"curl pod {pod} for {url} was still {phase} after {timeout}s")
++            time.sleep(1)
++            phase = kubectl(
++                "get", "pod", pod, "-n", ns, "-o", "jsonpath={.status.phase}"
++            ).stdout.strip()
++        return kubectl("logs", pod, "-n", ns).stdout.rstrip("\n")
++    finally:
++        kubectl("delete", "pod", pod, "-n", ns, "--wait=false", check=False)
++
+ 
+ # The A2A endpoint of the reference agent. kagent creates one Service per Agent, named after the
+ # agent, on 8080.
+@@ -161,7 +154,7 @@ def agent_traffic():
+         AGENT_A2A_URL,
+         "-X", "POST", "-H", "Content-Type: application/json",
+         "--data", _a2a_message("Call the echo tool with text trace-probe.", "m-trace-probe"),
+-        ns="kagent", timeout=300,
++        "-m", "240", ns="kagent", timeout=300,
+     )
+ 
+     # Wait for invoke_agent specifically, not for any gen_ai span. invoke_agent is the root of the
+diff --git a/tests/test_conftest_helpers.py b/tests/test_conftest_helpers.py
+index 9deb3b9..c92b306 100644
+--- a/tests/test_conftest_helpers.py
++++ b/tests/test_conftest_helpers.py
+@@ -1,40 +1,82 @@
+ # ABOUTME: Unit tests for the shared phase-gate helpers in conftest, which need no cluster.
+ # ABOUTME: A helper that mangles output turns a working endpoint into a failing test.
+ import json
++import os
+ 
+ import pytest
+ 
+-from conftest import _clean_curl_output
++import conftest
+ 
++# Stands in for the kubectl binary, so the helper's own subprocess calls run. It answers as a
++# cluster does when curl finishes before anything can attach: the pod's phase moves on, and the
++# output is in its log.
++KUBECTL = """#!/bin/sh
++echo "$*" >>"$STUB_DIR/calls"
++case " $* " in
++    *" run "*) echo 'pod/created' ;;
++    *" get pod "*)
++        if [ -f "$STUB_DIR/asked" ]; then cat "$STUB_DIR/phase"; else echo Pending; fi
++        touch "$STUB_DIR/asked" ;;
++    *" logs "*) cat "$STUB_DIR/log" ;;
++    *" delete pod "*) echo 'pod "x" deleted from kserve namespace' ;;
++esac
++"""
+ 
+-# kubectl's pod-deletion notice lands on stdout with no separator, so a JSON body came back as
+-# `{...}\n200pod "x" deleted from ns namespace` and json.loads raised `Extra data: line 2 column 1`.
+-# That reads as a broken model endpoint. It was a broken parser, and the endpoint was fine.
+-@pytest.mark.parametrize(
+-    "raw,expected",
+-    [
+-        ('{"a": 1}\n200pod "phasetest-curl-1" deleted from kserve namespace\n', '{"a": 1}\n200'),
+-        ('{"a": 1}\n200pod "phasetest-curl-1" deleted\n', '{"a": 1}\n200'),
+-        ('{"a": 1}\n200\n', '{"a": 1}\n200'),
+-        ('{"a": 1}\n200', '{"a": 1}\n200'),
+-    ],
+-)
+-def test_kubectl_deletion_notice_is_stripped(raw, expected):
+-    assert _clean_curl_output(raw) == expected
+ 
++@pytest.fixture
++def cluster(tmp_path, monkeypatch):
++    """Point the helper at the stub, and return its directory."""
++    kubectl = tmp_path / "kubectl"
++    kubectl.write_text(KUBECTL)
++    kubectl.chmod(0o755)
++    (tmp_path / "phase").write_text("Succeeded")
++    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
++    monkeypatch.setenv("STUB_DIR", str(tmp_path))
++    monkeypatch.setattr(conftest, "KUBECONFIG_FILE", str(tmp_path / "kubeconfig"))
++    return tmp_path
+ 
+-def test_stripping_leaves_a_body_that_parses():
+-    """The point of the strip: what comes back must survive the caller's json.loads."""
+-    raw = '{"model": "qwen3-1.7b"}\n200pod "phasetest-curl-9" deleted from kserve namespace\n'
+-    cleaned = _clean_curl_output(raw)
+-    assert json.loads(cleaned.rsplit("\n", 1)[0])["model"] == "qwen3-1.7b"
+ 
++def _calls(cluster):
++    return (cluster / "calls").read_text().splitlines()
+ 
+-def test_a_body_mentioning_a_deleted_pod_is_not_eaten():
+-    """Only a trailing notice is stripped; the same words inside a payload must survive.
+ 
+-    An over-greedy pattern here would silently truncate a real response that happens to talk about
+-    a deleted pod, which is exactly the kind of log or event body these tests query for.
+-    """
+-    raw = '{"msg": "pod \\"api-7\\" deleted from prod namespace"}\n200'
+-    assert _clean_curl_output(raw) == raw
++def test_the_body_and_status_come_from_the_finished_pods_log(cluster):
++    (cluster / "log").write_text('{"model": "qwen3-1.7b"}\n200')
++    out = conftest.incluster_curl("http://predictor.kserve.svc/v1/models", ns="kserve")
++    body, status = out.rsplit("\n", 1)
++    assert json.loads(body)["model"] == "qwen3-1.7b"
++    assert status == "200"
++    # Attaching is what loses the output of a curl that finishes first.
++    (run,) = [c for c in _calls(cluster) if " run " in c]
++    assert " -i " not in run and "--rm" not in run and "--attach" not in run
++
++
++def test_a_body_mentioning_a_deleted_pod_is_not_eaten(cluster):
++    body = '{"msg": "pod \\"api-7\\" deleted from prod namespace"}\n200'
++    (cluster / "log").write_text(body)
++    assert conftest.incluster_curl("http://loki.observability.svc/") == body
++
++
++def test_two_calls_to_one_url_use_two_pods_and_leave_none(cluster):
++    """A name derived from the URL collided with the previous call's pod while it was going away."""
++    (cluster / "log").write_text("ok\n200")
++    for _ in range(2):
++        conftest.incluster_curl("http://tempo.observability.svc/", ns="observability")
++    created = [c.split(" run ")[1].split()[0] for c in _calls(cluster) if " run " in c]
++    deleted = [c.split(" delete pod ")[1].split()[0] for c in _calls(cluster) if " delete pod " in c]
++    assert len(set(created)) == 2
++    assert deleted == created
++
++
++def test_a_failed_curl_is_reported_and_its_pod_removed(cluster):
++    (cluster / "phase").write_text("Failed")
++    (cluster / "log").write_text("curl: (6) Could not resolve host: nowhere\n\n000")
++    assert "Could not resolve host" in conftest.incluster_curl("http://nowhere/")
++    assert any(" delete pod " in c for c in _calls(cluster))
++
++
++def test_a_pod_that_never_finishes_fails_and_is_removed(cluster):
++    (cluster / "phase").write_text("Running")
++    with pytest.raises(AssertionError, match="still"):
++        conftest.incluster_curl("http://slow/", timeout=0)
++    assert any(" delete pod " in c for c in _calls(cluster))
+diff --git a/tests/test_phase_5_agent_runtime.py b/tests/test_phase_5_agent_runtime.py
+index 21be6f0..2ff4fe7 100644
+--- a/tests/test_phase_5_agent_runtime.py
++++ b/tests/test_phase_5_agent_runtime.py
+@@ -40,6 +40,8 @@ def _guarded_completion(prompt):
+     return split_response(incluster_curl(
+         GUARDED_URL, "-X", "POST", "-H", "Content-Type: application/json",
+         "--data", chat_request(prompt),
++        # The first completion on a cold model took 20 seconds before the guard scanned anything.
++        "-m", "90",
+         ns="agentgateway",
+     ))
+ 
+-- 
+2.47.3
+

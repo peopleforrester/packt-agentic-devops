@@ -1,0 +1,63 @@
+From c263871de546c3642a7f2a23e69402eb2e437734 Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Tue, 29 Dec 2026 01:13:43 -0500
+Subject: [PATCH] Answer the model list through the gateway, as pages 135 and
+ 193 print it
+
+agentgateway reads a request on an AI backend as a chat completion unless
+its path is given another type. GET /v1/models has no body, so the gateway
+answered 503 "failed to parse request" even with the model running.
+
+The path is now passed through. It is the only one: every other path on the
+backend is still read as a completion and scanned by the prompt guard.
+---
+ .../manifests/injection-policy.yaml               |  6 ++++++
+ tests/test_agentgateway_manifests.py              | 15 +++++++++++++++
+ 2 files changed, 21 insertions(+)
+
+diff --git a/solution/platform/2-ai-plane/agentgateway-runtime/manifests/injection-policy.yaml b/solution/platform/2-ai-plane/agentgateway-runtime/manifests/injection-policy.yaml
+index 2ff57aa..9bd9dbc 100644
+--- a/solution/platform/2-ai-plane/agentgateway-runtime/manifests/injection-policy.yaml
++++ b/solution/platform/2-ai-plane/agentgateway-runtime/manifests/injection-policy.yaml
+@@ -41,6 +41,12 @@ spec:
+       name: vllm-qwen3
+   backend:
+     ai:
++      # Without this the gateway reads every request on this backend as a chat completion, and
++      # GET /v1/models, which has no body, answers 503. The model list carries no prompt, so it is
++      # passed through unscanned. agentgateway v1.3.0 has a `Models` type and answers it with 501.
++      # A path named by no key here is still read as a chat completion, and scanned.
++      routes:
++        /v1/models: Passthrough
+       promptGuard:
+         request:
+           - webhook:
+diff --git a/tests/test_agentgateway_manifests.py b/tests/test_agentgateway_manifests.py
+index 2ad92de..3a3c12a 100644
+--- a/tests/test_agentgateway_manifests.py
++++ b/tests/test_agentgateway_manifests.py
+@@ -229,6 +229,21 @@ def test_prompt_guard_header_matches_what_ships():
+     assert checked, "no prompt-guard webhook found"
+ 
+ 
++def test_the_model_list_passes_the_guarded_backend():
++    """Pages 135 and 193 read the model list through the gateway, with a GET that has no body.
++
++    agentgateway treats a path with no declared type as a chat completion, and refused that GET
++    with a 503. Only the model list may be exempt: a wildcard, or a completions path, would take
++    prompts past the guard.
++    """
++    routes = [
++        d["spec"]["backend"]["ai"].get("routes") for _f, d in _manifest_docs()
++        if d["kind"] == "AgentgatewayPolicy"
++        and "promptGuard" in (d["spec"].get("backend", {}).get("ai", {}) or {})
++    ]
++    assert routes == [{"/v1/models": "Passthrough"}], routes
++
++
+ def test_ai_backend_points_at_the_kserve_predictor():
+     # Scoped to AI backends on purpose. An AgentgatewayBackend may instead carry `mcp`, `a2a`,
+     # `aws` or `static`, and the MCP backend legitimately points somewhere else.
+-- 
+2.47.3
+
