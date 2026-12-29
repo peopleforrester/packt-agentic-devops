@@ -1,0 +1,134 @@
+From c42c979c8deb667d81e0c850feecfc6ad53bf72d Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Mon, 28 Dec 2026 19:11:30 -0500
+Subject: [PATCH] Have cert-manager issue the load balancer controller's
+ webhook certificate
+
+The chart generates a CA, a certificate and a key at render time and
+keeps them only by looking its Secret up in the cluster, which Argo CD
+renders without. Every render carried others, and the webhook refuses
+Ingresses until the controller's pods read the ones that match.
+
+The Application now sets enableCertManager and moves from sync wave 0 to
+wave 1, after cert-manager. A wave does not wait for cert-manager to be
+ready, so the first sync can fail on its CRDs or its webhook, and the
+Application takes the retry cert-manager-issuers uses. The controller's
+pods wait for the Secret cert-manager writes, aws-load-balancer-tls.
+---
+ solution/platform/0-bootstrap/README.md       |  3 +-
+ .../application.yaml                          | 15 +++++--
+ tests/test_lb_controller_certificate.py       | 44 +++++++++++++++++++
+ 3 files changed, 58 insertions(+), 4 deletions(-)
+ create mode 100644 tests/test_lb_controller_certificate.py
+
+diff --git a/solution/platform/0-bootstrap/README.md b/solution/platform/0-bootstrap/README.md
+index e3d5608..0be476b 100644
+--- a/solution/platform/0-bootstrap/README.md
++++ b/solution/platform/0-bootstrap/README.md
+@@ -91,7 +91,8 @@ inspect one component in isolation, not to get to a working platform.
+ ## Sync waves
+ 
+ - Wave 0: cert-manager (issues webhook certs others depend on).
+-- Wave 1: secrets and policy tooling (external-secrets, openbao, kyverno).
++- Wave 1: secrets and policy tooling (external-secrets, openbao, kyverno), and the AWS Load Balancer
++  Controller, whose webhook certificate cert-manager issues.
+ - Wave 2: scaling and delivery extensions (keda, argo-rollouts), then observability.
+ - Later waves: Backstage last.
+ 
+diff --git a/solution/platform/1-foundation/aws-load-balancer-controller/application.yaml b/solution/platform/1-foundation/aws-load-balancer-controller/application.yaml
+index 3fd5110..f36e6d0 100644
+--- a/solution/platform/1-foundation/aws-load-balancer-controller/application.yaml
++++ b/solution/platform/1-foundation/aws-load-balancer-controller/application.yaml
+@@ -4,9 +4,10 @@ metadata:
+   name: aws-load-balancer-controller
+   namespace: argocd
+   annotations:
+-    # Wave 0: the ingress and LB path on EKS. Replaces ingress-nginx (EOL) and
++    # The ingress and LB path on EKS. Replaces ingress-nginx (EOL) and
+     # MetalLB (decorative on EKS).
+-    argocd.argoproj.io/sync-wave: "0"
++    # Wave 1, after cert-manager in wave 0: the chart asks cert-manager for a certificate.
++    argocd.argoproj.io/sync-wave: "1"
+   finalizers:
+     - resources-finalizer.argocd.argoproj.io
+ spec:
+@@ -36,6 +37,12 @@ spec:
+         # through Ingress and Gateway API, not legacy type=LoadBalancer annotations, so
+         # this webhook is not needed. Validation caught it cascading into kyverno-svc.
+         enableServiceMutatorWebhook: false
++        # cert-manager issues the webhook certificate. Left to itself the chart generates one per
++        # render and keeps it with a cluster lookup, which Argo CD renders without, so every render
++        # carries another CA and key, and applying one makes the webhook refuse Ingresses until the
++        # pods read it. The controller's pods wait for the Secret aws-load-balancer-tls, which
++        # cert-manager writes, so they start only after cert-manager is running.
++        enableCertManager: true
+         serviceAccount:
+           create: true
+           name: aws-load-balancer-controller
+@@ -51,10 +58,12 @@ spec:
+       selfHeal: true
+     syncOptions:
+       - ServerSideApply=true
++    # Sync waves do not wait for cert-manager to be ready, so the first sync can fail on its CRDs or
++    # its webhook. This is the same retry as cert-manager-issuers.
+     retry:
+       limit: 5
+       backoff:
+-        duration: 5s
++        duration: 10s
+         factor: 2
+         maxDuration: 3m
+ # CRDs ship with helm install but not helm upgrade; manage the CRDs as a
+diff --git a/tests/test_lb_controller_certificate.py b/tests/test_lb_controller_certificate.py
+new file mode 100644
+index 0000000..c34ec44
+--- /dev/null
++++ b/tests/test_lb_controller_certificate.py
+@@ -0,0 +1,44 @@
++# ABOUTME: Asserts cert-manager issues the load balancer controller's webhook certificate, so the chart
++# ABOUTME: never generates one while Argo CD renders it, and that the controller syncs after cert-manager.
++#
++# Left to itself the chart generates a CA, a certificate and a key on every render. Argo CD applies
++# the next render over the last, and the webhook refuses Ingresses until the controller's pods have
++# read the certificate that matches. The Application reports Synced and Healthy between renders.
++import os
++
++import yaml
++
++from conftest import REPO_ROOT
++
++FOUNDATION = os.path.join(REPO_ROOT, "solution", "platform", "1-foundation")
++
++
++def _application(name):
++    with open(os.path.join(FOUNDATION, name, "application.yaml"), encoding="utf-8") as f:
++        return yaml.safe_load(f)
++
++
++def _wave(app):
++    return int(app["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"])
++
++
++def test_cert_manager_issues_the_webhook_certificate():
++    values = _application("aws-load-balancer-controller")["spec"]["source"]["helm"]["valuesObject"]
++    assert values.get("enableCertManager") is True, (
++        "without enableCertManager the chart writes another CA, certificate and key on every render"
++    )
++
++
++def test_the_controller_syncs_after_cert_manager():
++    controller = _application("aws-load-balancer-controller")
++    assert _wave(controller) > _wave(_application("cert-manager")), (
++        "the controller's chart asks cert-manager for a certificate, so cert-manager goes first"
++    )
++
++
++def test_the_first_sync_is_retried_while_cert_manager_starts():
++    # A sync wave does not wait for cert-manager to be ready, so the retry has to outlast its start.
++    # cert-manager-issuers depends on the same CRDs and webhook, and its retry is long enough.
++    controller = _application("aws-load-balancer-controller")
++    issuers = _application("cert-manager-issuers")
++    assert controller["spec"]["syncPolicy"]["retry"] == issuers["spec"]["syncPolicy"]["retry"]
+-- 
+2.47.3
+

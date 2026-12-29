@@ -567,3 +567,23 @@ Answer: no. The answer covers work that publishes nothing live, and the publishe
 Decided by: hecaton's run on #78, applying the refusal and the entries for questions 3889 and #65 above.
 
 What it changes: nothing is pushed. Michael's request, with the changes, both options and the commands, is the comment https://github.com/peopleforrester/packt-agentic-devops/issues/78#issuecomment-8168682680. The issue waits for him to push or to hold the patch for #129.
+
+## The publisher's load balancer certificate patch stays outside the series (issue #138)
+
+Date: 2026-12-28
+
+Question: `publisher-patches/load-balancer-webhook-certificate.patch` carries #135's fix to the publisher's chart, 3.4.0. Does it join the series for #65 before the cluster run on #128, and does the controller start when cert-manager is installed at the same time?
+
+Answer: it stays outside the series, and the controller does start. The patch sets `enableCertManager`, moves the Application from sync wave 0 to wave 1 and gives it the retry of `cert-manager-issuers`, as #135 did here. It leaves out #135's change to `apply.sh`, because the publisher's provisioning does not install this chart.
+
+- The cluster run is pinned to tree `f5309dd4ae5842488ce50063162347a7d3c1b101`, and another patch in the series gives another tree. Issue #138 asks for the fix in the series only if that run fails phase 1 on this Application being OutOfSync.
+- The run should not meet the defect. Argo CD keeps a rendered manifest and renders again on a hard refresh or once its cached copy is gone. Neither the check script nor the publisher's scripts ask for a hard refresh.
+
+Decided by: hecaton's run on #138.
+
+What it changes: the patch can be pushed at any point, before or after the series. Both cases were run on 2026-12-28 on a kind cluster with Kubernetes 1.37 and the publisher's Argo CD, v3.4.4.
+
+- The patched Application and the cert-manager Application were applied together to an empty cluster, which is harder on the start order than two waves. The controller's sync succeeded on its second retry, and both were Synced and Healthy after 62 seconds. Four hard refreshes and a sync left the certificate and the CA as they were, and all 12 test Ingresses were accepted.
+- With the publisher's current manifest, each hard refresh replaced the certificate, and the webhook refused Ingresses while the pods held the old one. Four ordinary refreshes and a sync did not replace it.
+
+This also covers the Argo CD part that #135 could not run, for chart 3.4.0. No EKS cluster has run the patch.
