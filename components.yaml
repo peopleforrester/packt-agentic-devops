@@ -179,8 +179,11 @@ components:
     module: 1
     notes: >
       CNCF Graduated. CEL-based policy types (ValidatingPolicy, etc.) are GA as of 1.17.
-      Legacy JMESPath ClusterPolicy deprecated, removal planned v1.20. Also used in the
-      wrap module for AI-plane policies (B16).
+      Also used in the wrap module for AI-plane policies (B16). Do not move to v1.20 while
+      the policies here are ClusterPolicy: it no longer runs that kind and denies creating
+      one. v1.19.0 can stop writing policy reports without a log line (kyverno#17084). The
+      1.19 fix is in v1.19.3, a release candidate on 2026-12-29. Until the pin reaches it,
+      solution/platform/1-foundation/README.md gives the restart.
 
   - name: keda
     display_name: "KEDA"

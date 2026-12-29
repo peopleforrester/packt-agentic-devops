@@ -218,3 +218,26 @@ def test_kyverno_may_read_every_custom_kind_its_policies_match():
     }
     missing = {(group, kind) for group, kind in matched if (group, f"{kind.lower()}s") not in readable}
     assert not missing, f"Kyverno cannot report on {missing}"
+
+
+def test_the_documented_restarts_select_the_kyverno_controllers_that_write_reports():
+    """Kyverno v1.19.0 stops writing reports without a log line (kyverno#17084), and a restart is the
+    cure. A label the chart no longer sets would make the documented command delete nothing.
+    """
+    with open(os.path.join(PLATFORM, "1-foundation", "README.md"), encoding="utf-8") as handle:
+        commands = re.findall(r"^kubectl -n (\S+) delete pod -l (\S+)=(\S+)$", handle.read(), re.M)
+    app = APPLICATIONS["kyverno"]
+    deployments = _objects(_helm(
+        "template", "kyverno", _tarball(app), "--values", "-",
+        "--namespace", app["spec"]["destination"]["namespace"],
+        "--show-only", "templates/reports-controller/deployment.yaml",
+        "--show-only", "templates/admission-controller/deployment.yaml",
+        values=yaml.safe_dump(app["spec"]["source"]["helm"]["valuesObject"]),
+    ))
+    pods = {
+        (obj["metadata"]["namespace"], *label): name
+        for (_kind, name), obj in deployments.items()
+        for label in obj["spec"]["template"]["metadata"]["labels"].items()
+    }
+    restarted = [pods.get(command) for command in commands]
+    assert restarted == ["kyverno-reports-controller", "kyverno-admission-controller"], commands

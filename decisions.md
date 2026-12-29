@@ -900,3 +900,20 @@ Answer: it is a separate patch, `smoke-test-drives-an-agent-turn.patch`, which g
 Decided by: hecaton's run on #160.
 
 What it changes: the publisher's smoke test takes longer by one agent turn and the wait for its span. Its tests use a stand-in kubectl. No cluster has run it.
+
+## Kyverno stays on v1.19.0 with a documented restart, and the collector gives an agent its own name (issue #161)
+
+Date: 2026-12-29
+
+Question: this repo has the faults the publisher's second cluster run found. Does each get the publisher's fix, or does a later version make a better one possible?
+
+Answer: the publisher's fix in each case, at this repo's versions.
+
+- Kyverno v1.20.0 has the fix for kyverno#17084. Its chart README says it no longer runs `ClusterPolicy`, and denies every create and nearly every update of one. All twelve policies here are that kind, so moving the pin would switch them off. They would have to be rewritten as `ValidatingPolicy` first.
+- The fix also went to the 1.19 branch on 2026-12-03 (kyverno#19028). v1.19.3-rc.2 has it and v1.19.2 does not. The pins here leave out pre-releases, so the pin waits for v1.19.3 and `solution/platform/1-foundation/README.md` gives the restart until then.
+- The restart names two controllers. The reports controller writes what the background scan finds, which covers eleven of the policies. `block-argocd-drift` sets `background: false`, so only the admission controller reports on it, and v1.19.0 counts those reports the same way.
+- kagent v0.10.0's Go runtime sets `service.name` to `KAGENT_NAME` with each hyphen turned into an underscore (`go/adk/cmd/main.go`, line 118), and no setting changes that. The collector turns it back on traces whose `service.namespace` is `kagent`, as in the publisher's patch, so the query on page 239 works as printed. Logs keep the underscore. No query here selects an agent's logs by name.
+
+Decided by: hecaton's run on #161.
+
+What it changes: the skeleton's route states the five fields the API server fills in, the phase 8 audit query ends after the second it is asked in, and the collector has a `transform/agent_name` processor. `tests/network/test_agent_service_route.py` looks for the agent's spans under its own name, behind the shipped processor and the pinned kagent image. The Kyverno fault and its restart were read from the v1.19.0 source and have not been seen on a cluster here.
