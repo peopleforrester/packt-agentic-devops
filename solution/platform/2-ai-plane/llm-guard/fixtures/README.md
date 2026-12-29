@@ -19,7 +19,9 @@ if this file drifts from them.
   Its `PromptInjection` scanner is the guardrail backend.
 - **llm-guard-adapter** runs beside it at `llm-guard-adapter.kagent.svc:8000`.
   agentgateway's prompt guard posts each prompt and each model answer to it, and
-  it scans every message with LLM Guard and answers pass or reject.
+  it scans every message with LLM Guard and answers pass or reject. It remembers each
+  verdict for an hour, so sending the same prompt again does not scan it again.
+  Restart it after changing the scanner's config.
 - **agentgateway** serves the `agentgateway-proxy` Gateway on port 8080. Its
   `/v1` route forwards OpenAI chat completions to the `vllm-qwen3` backend,
   which serves the model `qwen3-1.7b` from the in-cluster vLLM. The

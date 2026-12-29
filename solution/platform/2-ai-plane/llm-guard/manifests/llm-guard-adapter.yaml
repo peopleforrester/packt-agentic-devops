@@ -15,6 +15,10 @@
 # Any failure (scanner down, timeout, a reply with no verdict) answers 502 with a body that carries
 # no action. agentgateway cannot read that as a verdict and applies the policy's failureMode, which
 # is FailClosed, so an unscanned prompt is refused rather than passed.
+#
+# An agent resends its whole conversation on every turn, and scanning all of it each time would take
+# a long chat past the deadline. The adapter remembers LLM Guard's verdict on each message for an
+# hour, in memory, so a turn costs only the scans of the messages added since the last one.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -37,9 +41,12 @@ data:
     #   POST /scan/prompt  {"prompt": str, "scanners_suppress": []}
     #   POST /scan/output  {"prompt": str, "output": str, "scanners_suppress": []}
     #   reply              {"is_valid": bool, "scanners": {name: risk score}}
+    import collections
+    import hashlib
     import json
     import os
     import sys
+    import threading
     import time
     import urllib.error
     import urllib.request
@@ -79,11 +86,57 @@ data:
         return [("/scan/output", {"prompt": "", "output": t, "scanners_suppress": []}) for t in texts]
 
 
+    class Verdicts:
+        """LLM Guard's verdicts on calls it has already answered, so a resent message is not rescanned.
+
+        A verdict is found only by the exact call that earned it, path and body, so a message that
+        differs at all is scanned. The key is a digest: no message text is kept. A verdict lasts
+        max_age_seconds from its scan, however often it is used, so a scanner restarted on a
+        stricter config is asked again. Past `limit` the one used longest ago is dropped.
+        """
+
+        def __init__(self, limit=4096, max_age_seconds=3600, clock=time.monotonic):
+            self._limit = limit
+            self._max_age_seconds = max_age_seconds
+            self._clock = clock
+            self._entries = collections.OrderedDict()
+            self._lock = threading.Lock()
+
+        @staticmethod
+        def _key(path, body):
+            return hashlib.sha256(json.dumps([path, body]).encode()).digest()
+
+        def get(self, path, body):
+            """The remembered result of this call, or None when it has to be scanned."""
+            key = self._key(path, body)
+            with self._lock:
+                scanned_at, result = self._entries.get(key, (None, None))
+                if result is None:
+                    return None
+                if self._clock() - scanned_at > self._max_age_seconds:
+                    del self._entries[key]
+                    return None
+                self._entries.move_to_end(key)
+                return result
+
+        def add(self, path, body, result):
+            key = self._key(path, body)
+            with self._lock:
+                self._entries[key] = (self._clock(), result)
+                self._entries.move_to_end(key)
+                if len(self._entries) > self._limit:
+                    self._entries.popitem(last=False)
+
+
+    def _require_verdict(result):
+        if not isinstance(result, dict) or not isinstance(result.get("is_valid"), bool):
+            raise ScanError(f"LLM Guard reply carries no verdict: {result!r}")
+
+
     def verdict(side, results):
         """agentgateway's reply for these LLM Guard scan results."""
         for result in results:
-            if not isinstance(result, dict) or not isinstance(result.get("is_valid"), bool):
-                raise ScanError(f"LLM Guard reply carries no verdict: {result!r}")
+            _require_verdict(result)
         flagged = [r for r in results if not r["is_valid"]]
         if not flagged:
             return {"action": {"reason": f"LLM Guard passed {len(results)} message(s)"}}
@@ -117,17 +170,25 @@ data:
             raise ScanError(f"{url}: {exc}") from exc
 
 
-    def evaluate(side, payload, scanner_url, deadline_seconds):
-        """Scan the payload and return agentgateway's reply. Raises ScanError for no verdict."""
+    def evaluate(side, payload, scanner_url, deadline_seconds, verdicts):
+        """Scan the payload and return agentgateway's reply. Raises ScanError for no verdict.
+
+        Each verdict is remembered as it arrives. A conversation cut off by the deadline is refused,
+        and sending it again starts from the first message with no verdict.
+        """
         started = time.monotonic()
         results = []
         for path, body in scan_calls(side, payload):
-            remaining = deadline_seconds - (time.monotonic() - started)
-            if remaining <= 0:
-                raise ScanError(f"scan deadline of {deadline_seconds}s passed")
-            result = _post(scanner_url + path, body, remaining)
+            result = verdicts.get(path, body)
+            if result is None:
+                remaining = deadline_seconds - (time.monotonic() - started)
+                if remaining <= 0:
+                    raise ScanError(f"scan deadline of {deadline_seconds}s passed")
+                result = _post(scanner_url + path, body, remaining)
+                _require_verdict(result)
+                verdicts.add(path, body, result)
             results.append(result)
-            if isinstance(result, dict) and result.get("is_valid") is False:
+            if not result["is_valid"]:
                 break
         return verdict(side, results)
 
@@ -137,6 +198,8 @@ data:
 
 
     def make_handler(scanner_url, deadline_seconds):
+        verdicts = Verdicts()
+
         class Handler(BaseHTTPRequestHandler):
             def _reply(self, status, body):
                 data = json.dumps(body).encode()
@@ -164,7 +227,7 @@ data:
                 try:
                     length = int(self.headers.get("Content-Length") or 0)
                     payload = json.loads(self.rfile.read(length) or b"null")
-                    reply = evaluate(side, payload, scanner_url, deadline_seconds)
+                    reply = evaluate(side, payload, scanner_url, deadline_seconds, verdicts)
                 except (BadPayload, ValueError) as exc:
                     _log(side=side, outcome="error", status=400, error=str(exc))
                     return self._reply(400, {"error": str(exc)})

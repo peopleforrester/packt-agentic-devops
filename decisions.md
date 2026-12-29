@@ -655,3 +655,25 @@ Answer: all six occur, and each takes the publisher's fix. Five were checked at 
 Decided by: hecaton's run on #140.
 
 What it changes: `tests/test_golden_path_addresses.py` is added, and the tests for the gateway, the helper, the scanner and the rendered Kyverno chart each hold their fix. No cluster has run any of this.
+
+## The prompt guard remembers the verdict on a message it has scanned (issue #141)
+
+Date: 2026-12-29
+
+Question: an agent resends its whole conversation on every turn, and `llm-guard-adapter` scanned all of it each time inside one eight-second deadline. How does a long chat stay inside the deadline without letting an unscanned message through?
+
+Answer: the adapter keeps LLM Guard's verdict on each call, in memory, and scans only the messages it has no verdict for.
+
+- A verdict is found only by a SHA-256 digest of the exact call: the path and the body. A message that differs by one character is scanned, and a model answer is scanned again when it comes back as part of a prompt, because the two sides run different scanners. No message text is kept.
+- Only a reply that carries a verdict is kept. A timeout, an error or a reply with no verdict is refused as before, and the next request scans that message again.
+- A verdict lasts one hour from its scan, and using it does not extend it. After a change to the scanner's config, restart the adapter too, or passes from the old config can stand for up to that hour.
+- The store holds 4,096 verdicts and drops the one used longest ago.
+- A longer deadline would not help: agentgateway gives up on the webhook at 10 seconds.
+
+Decided by: hecaton's run on #141.
+
+What it changes: a turn costs the scans of the messages added since the last one, normally two. A long chat the adapter has not seen, as after a restart, can still pass the deadline and be refused. Each finished scan is kept, so sending it again carries on from there.
+
+This was measured on 2026-12-29 on one host, with the shipped image and config held to the manifest's limit of one CPU. A short message took about 0.7 seconds, and 20 of them 13.9 seconds. The adapter without the store refused the test chat at 17 messages. With it, every turn of the 20-message chat was answered, and the scanner's log shows 20 prompt scans for 20 messages. `tests/network/test_llm_guard_long_chat.py` holds this in the E2E command. agentgateway was not part of that run, and no cluster has run it yet.
+
+The same 20 scans took 1.2 seconds with ONNX Runtime set to one thread. It starts one for each core of the host, whatever the CPU limit. LLM Guard has no setting for it, so that change is left to its own issue.

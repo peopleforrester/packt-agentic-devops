@@ -24,8 +24,14 @@ which leaves every `test_phase_*.py` file and `network/` out of collection.
 `test_chart_renders.py` runs `helm template` on the vendored charts, so helm has to be on PATH;
 it needs no network.
 
-The tests in `network/` need the Terraform registry and no cluster. They are the E2E command,
-`bash scripts/run-network-tests.sh`. They clone the last commit, so commit before running them.
+The tests in `network/` need the network and no cluster. They are the E2E command,
+`bash scripts/run-network-tests.sh`.
+
+- `test_terraform_init.py` needs terraform and its registry. It clones the last commit, so commit
+  before running it.
+- `test_llm_guard_long_chat.py` needs rootless podman. Its first run pulls the LLM Guard image
+  (6.9 GB unpacked) and the scanner's model (0.7 GB). podman keeps the model in the volume
+  `packt-llm-guard-models`, and a later run takes about 25 seconds.
 
 ## Markers
 
