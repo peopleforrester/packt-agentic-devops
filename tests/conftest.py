@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import time
+import uuid
 
 import pytest
 
@@ -109,42 +110,34 @@ def crd_established(name):
     return any(c.get("type") == "Established" and c.get("status") == "True" for c in conds)
 
 
-# kubectl run --rm prints its deletion notice on STDOUT, appended to the container's output with
-# no separator, so a JSON body comes back as `{...}\n200pod "x" deleted from ns namespace`. Both
-# the current and older wordings are matched; the older kubectl stops at `deleted`.
-_KUBECTL_DELETION_NOTICE = re.compile(
-    r'\s*pod "[^"]+" deleted(?: from \S+ namespace)?\s*$'
-)
-
-
-def _clean_curl_output(stdout):
-    """Return `body\ncode` with kubectl's trailing noise removed.
-
-    Anchored at the end, so the same words appearing inside a real payload (a log line or an event
-    body about a deleted pod, which is exactly what some of these tests query for) are left alone.
-    """
-    return _KUBECTL_DELETION_NOTICE.sub("", stdout).rstrip("\n")
-
-
 def incluster_curl(url, *curl_args, ns="default", timeout=120):
-    """One-shot in-cluster curl. Returns stdout (body then a trailing http code).
+    """One-shot in-cluster curl. Returns the pod's log: the body, then a trailing http code.
 
-    kubectl's own pod-deletion notice is stripped, because it lands on stdout with no separator
-    and turns a parseable body into one that is not. A caller doing json.loads on the result got
-    `Extra data: line 2 column 1` and read as a broken endpoint when the endpoint was fine.
+    The pod runs detached and its log is read once it has finished. `kubectl run --rm -i` attaches
+    to the pod instead, and a curl that finishes quickly races that attach. On 2026-12-29 one check
+    got an empty body that way and another got a body with something after it, from endpoints that
+    were fine.
     """
-    pod = "phasetest-curl-" + str(abs(hash(url)) % 100000)
-    # The -i is required, not cosmetic: `kubectl run --rm` only streams the container's
-    # stdout back (and reliably deletes the pod) when attached. Drop it and this returns
-    # an empty string even when curl ran fine, silently breaking every check that parses
-    # the body. It is not about curl reading stdin; curl reads none.
-    res = kubectl(
-        "run", pod, "-n", ns, "--rm", "-i", "--restart=Never",
+    pod = f"phasetest-curl-{uuid.uuid4().hex[:8]}"
+    kubectl(
+        "run", pod, "-n", ns, "--restart=Never",
         "--image=ghcr.io/peopleforrester/curl:8.11.0", "--command", "--",
         "curl", "-sS", "-m", "30", "-w", "\\n%{http_code}", *curl_args, url,
-        check=False, timeout=timeout,
     )
-    return _clean_curl_output(res.stdout)
+    try:
+        deadline = time.monotonic() + timeout
+        phase = ""
+        while phase not in ("Succeeded", "Failed"):
+            if time.monotonic() > deadline:
+                raise AssertionError(f"curl pod {pod} for {url} was still {phase} after {timeout}s")
+            time.sleep(1)
+            phase = kubectl(
+                "get", "pod", pod, "-n", ns, "-o", "jsonpath={.status.phase}"
+            ).stdout.strip()
+        return kubectl("logs", pod, "-n", ns).stdout.rstrip("\n")
+    finally:
+        kubectl("delete", "pod", pod, "-n", ns, "--wait=false", check=False)
+
 
 # The A2A endpoint of the reference agent. kagent creates one Service per Agent, named after the
 # agent, on 8080.
@@ -167,6 +160,20 @@ def _a2a_message(text, message_id):
     })
 
 
+def drive_agent_turn():
+    """Ask the reference agent to use its echo tool once.
+
+    The text is lower case because the prompt guard scans the tool's answer too, and LLM Guard's
+    classifier calls "Echo: TRACE-PROBE" an injection. It passes "Echo: trace-probe".
+    """
+    return incluster_curl(
+        AGENT_A2A_URL,
+        "-X", "POST", "-H", "Content-Type: application/json",
+        "--data", _a2a_message("Call the echo tool with text trace-probe.", "m-trace-probe"),
+        "-m", "240", ns="kagent", timeout=300,
+    )
+
+
 @pytest.fixture(scope="session")
 def agent_traffic():
     """Drive one real agent turn, then wait for its spans to reach Tempo.
@@ -180,12 +187,7 @@ def agent_traffic():
     A test that asserts on telemetry has to produce the telemetry. This asks the agent to use a
     tool, so the turn generates the agent span, the model span and the tool span together.
     """
-    incluster_curl(
-        AGENT_A2A_URL,
-        "-X", "POST", "-H", "Content-Type: application/json",
-        "--data", _a2a_message("Call the echo tool with text TRACE-PROBE.", "m-trace-probe"),
-        ns="kagent", timeout=300,
-    )
+    drive_agent_turn()
 
     deadline = time.time() + 120
     while time.time() < deadline:

@@ -43,7 +43,7 @@ def test_grafana_has_loki_and_tempo_datasources():
     password = base64.b64decode(pw).decode() if pw else ""
     # Pass credentials with -u, not embedded in the URL: a password with URL-special
     # characters silently breaks basic-auth and yields a 401. incluster_curl also appends
-    # the http code and a kubectl "pod deleted" line, so the return is not clean JSON;
+    # the http code, so the return is not clean JSON;
     # match the datasource types by substring rather than json.loads (which fails on the
     # suffix and returns an empty list even when the datasources are present).
     body = incluster_curl(

@@ -27,8 +27,7 @@ def test_extension_crds_established():
 def test_backstage_catalog_returns_entities():
     # The catalog uses an in-memory store and rebuilds from the config location on start, so
     # entities appear a processing cycle after the pod comes up, not instantly. Poll for them.
-    # incluster_curl appends the http code and a kubectl "pod deleted" line, so extract the
-    # entities array by its brackets rather than splitting on a newline.
+    # incluster_curl appends the http code, so extract the entities array by its brackets.
     entities = []
     for _ in range(12):
         body = incluster_curl(

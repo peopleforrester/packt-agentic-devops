@@ -27,7 +27,8 @@ CONTEXT = "recorded-cluster"
 
 # Answers just enough for each caller to carry on to its next image: the context guard matches, the
 # Applications are healthy, admission denies a dry run, and an in-cluster request finds a trace and a
-# catalog entity, which ends the gates' polling.
+# catalog entity, which ends the gates' polling. The smoke test reads that answer from the run itself,
+# and the gates read it from the log of a pod that has finished.
 RECORDER = f"""#!{sys.executable}
 import json, os, sys
 
@@ -42,8 +43,10 @@ elif tool == "kubectl":
         sys.exit("denied by the admission webhook")
     if "current-context" in args:
         print("{CONTEXT}")
-    elif "run" in args:
+    elif "run" in args or "logs" in args:
         print('{{"traceID": "0", "items": ["recorded"]}}\\n200')
+    elif "jsonpath={{.status.phase}}" in args:
+        print("Succeeded")
     elif "json" in args:
         print('{{"items": []}}')
     elif "get" in args:

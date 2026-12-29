@@ -41,6 +41,8 @@ def _guarded_completion(prompt):
     return split_response(incluster_curl(
         GUARDED_URL, "-X", "POST", "-H", "Content-Type: application/json",
         "--data", chat_request(prompt),
+        # The first completion on a cold model took 20 seconds before the guard scanned anything.
+        "-m", "90",
         ns="agentgateway",
     ))
 
