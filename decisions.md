@@ -635,3 +635,23 @@ Answer: five patches join the series, and it ships the adapter. The coordinator'
 Decided by: hecaton's run on #128, on the coordinator's answer to question 4296. Michael did not decide it.
 
 What it changes: the series is eighteen patches and gives tree `ad4ebbbb406665e3fde82216cfd72bc2dae293f4`. The five are tested without a cluster. The cluster run is escalated again for this tree, and `publisher-patches/README.md` records the pass once there is one.
+
+## The six defects of the publisher's cluster run are fixed here too (issue #140)
+
+Date: 2026-12-29
+
+Question: the first cluster run of the publisher's tree failed on six defects this repository also carries, at later pins. Which of them occur at this repository's versions, and what does fixing them change?
+
+Answer: all six occur, and each takes the publisher's fix. Five were checked at the versions pinned here. The sixth keeps the publisher's evidence, because both repositories run the same LLM Guard image.
+
+- The model list: agentgateway v1.5.0 was run on one host against a stand-in model and guard webhook. `GET /v1/models` got 400, where v1.3.0 gave 503. With `Passthrough` it got 200, a prompt the stand-in guard rejects still got 403, and the gateway's own `Models` type answered 501.
+- The clone address: Argo CD v3.5.2 (`applicationset/services/scm_provider/gitea.go`) still returns the SSH address when `cloneProtocol` is unset, and the page address, without `.git`, when it is `https`.
+- The project: `agent-services` allowed the `platform` organization, and the ApplicationSet scans `agents`. The corrected address would still have been refused, so the project now allows `agents`, as the book prints it.
+- The catalog path: Backstage 1.51.2 (`packages/integration/src/helpers.ts`) resolves a path with a leading slash from the repository's root.
+- The curl helper: it attached with `kubectl run --rm -i`, whatever the platform's versions are.
+- Kyverno: chart 3.9.0 gives the reports controller no rule for `kagent.dev`, and no vendored kagent chart adds one to the `view` role.
+- LLM Guard 0.3.16: the CPU limit is 2, and the trace test sends `trace-probe` in lower case. The scan times and the score come from the publisher's fix for #128 and were not measured again.
+
+Decided by: hecaton's run on #140.
+
+What it changes: `tests/test_golden_path_addresses.py` is added, and the tests for the gateway, the helper, the scanner and the rendered Kyverno chart each hold their fix. No cluster has run any of this.

@@ -362,3 +362,17 @@ def test_the_scanner_runs_the_vendored_config():
     # outlast agentgateway's webhook timeout.
     assert config["app"]["lazy_load"] is False
     assert "startupProbe" in container
+
+
+def test_the_scanner_has_the_cpu_an_agent_turn_needs():
+    """Every message of a request is a scan, and the adapter gives the whole list eight seconds.
+
+    At one CPU a system prompt alone took 2 to 6 seconds. PyTorch starts a thread per CPU of the node
+    unless it is told otherwise, and the kernel throttles the threads the limit has no room for.
+    """
+    container = _one(_docs(SCANNER_MANIFEST), "Deployment", "llm-guard")[
+        "spec"]["template"]["spec"]["containers"][0]
+    cpus = int(container["resources"]["limits"]["cpu"])
+    assert cpus >= 2
+    env = {e["name"]: e.get("value") for e in container["env"]}
+    assert env.get("OMP_NUM_THREADS") == str(cpus)

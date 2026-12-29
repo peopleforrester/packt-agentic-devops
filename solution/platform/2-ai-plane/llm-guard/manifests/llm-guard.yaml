@@ -105,6 +105,10 @@ spec:
             # read-only, so the cache goes on the writable emptyDir.
             - name: HF_HOME
               value: /tmp/huggingface
+            # One thread per CPU in the limit below. PyTorch otherwise starts one per CPU of the
+            # node, and the kernel then throttles them all.
+            - name: OMP_NUM_THREADS
+              value: "2"
           ports:
             - name: http
               containerPort: 8000
@@ -113,7 +117,10 @@ spec:
               cpu: "250m"
               memory: "512Mi"
             limits:
-              cpu: "1"
+              # An agent's turn is several messages, each scanned in its own call, and the adapter
+              # has 8 seconds for all of them. At one CPU a system prompt alone took 2 to 6 seconds
+              # on a workstation, and at two it took 1 to 2.
+              cpu: "2"
               memory: "2Gi"
           # With lazy_load false the server binds only after the models load, which includes
           # their first download. Up to ten minutes before liveness may restart it.
