@@ -31,7 +31,9 @@ The tests in `network/` need the network and no cluster. They are the E2E comman
   before running it.
 - `test_llm_guard_long_chat.py` needs rootless podman. Its first run pulls the LLM Guard image
   (6.9 GB unpacked) and the scanner's model (0.7 GB). podman keeps the model in the volume
-  `packt-llm-guard-models`, and a later run takes about 25 seconds.
+  `packt-llm-guard-models`, and a later run takes about 25 seconds. It also counts the
+  classifier's threads, so the machine needs more CPUs than the scanner's limit of two for that
+  count to prove anything.
 - `test_llm_guard_first_start.py` needs rootless podman and the same image. It starts with an empty
   model directory, so every run downloads the model again. It takes about 30 seconds.
 - `test_guard_fail_closed_body.py` needs rootless podman. It pulls the agentgateway image

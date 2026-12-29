@@ -2,8 +2,9 @@
 # ABOUTME: at the limits and deadline the manifests set, and checks that no message skips its scan.
 #
 # agentgateway posts the whole conversation to the adapter on every turn, and the adapter has one
-# deadline for all of it. At one CPU a short message takes LLM Guard about 0.7 seconds, so scanning
-# 20 of them on one turn passes the deadline (packt-agentic-devops#141).
+# deadline for all of it. It remembers the messages it has scanned (packt-agentic-devops#141), and a
+# restart forgets them, so 20 messages also have to fit the deadline in one request. They do while
+# the classifier runs one thread per CPU of the limit (packt-agentic-devops#146).
 #
 # This needs rootless podman and the network: the scanner image comes from GHCR (6.9 GB unpacked) and
 # the scanner downloads its model from Hugging Face (0.7 GB). podman keeps both for the next run, the
@@ -79,14 +80,25 @@ def shipped_scanner(config, model_volume):
     """The shipped scanner image on the shipped config, held to the manifest's CPU and memory limits."""
     assert _podman("info", "--format", "{{.Host.Security.Rootless}}") == "true", "podman must be rootless"
     shipped = _container(SCANNER_MANIFEST, "llm-guard")
-    config.chmod(0o755)
-    (config / "scanners.yml").write_text(
-        _one(_docs(SCANNER_MANIFEST), "ConfigMap", "llm-guard-scanners")["data"]["scanners.yml"]
-    )
+    pod = _one(_docs(SCANNER_MANIFEST), "Deployment", "llm-guard")["spec"]["template"]["spec"]
+    config_maps = {v["name"]: v["configMap"]["name"] for v in pod["volumes"] if "configMap" in v}
+    mounts = []
+    for mount in shipped["volumeMounts"]:
+        if mount["name"] not in config_maps:
+            continue
+        files = config / mount["name"]
+        files.mkdir()
+        files.chmod(0o755)
+        for key, text in _one(
+            _docs(SCANNER_MANIFEST), "ConfigMap", config_maps[mount["name"]])["data"].items():
+            (files / key).write_text(text)
+        mounts.append(f"--volume={files}:{mount['mountPath']}:ro")
     # A rootless account may have no CPU controller to set a quota with, so the container is pinned
-    # to as many CPUs as the limit allows. ONNX Runtime would move its threads off them again, one
-    # to each core of the host, so the call it does that with is refused.
-    (config / "seccomp.json").write_text(json.dumps({
+    # to as many CPUs as the limit allows. Left to choose its thread count, ONNX Runtime would move
+    # its threads off them again, one to each core of the host, so the call it does that with is
+    # refused.
+    seccomp = config / "seccomp.json"
+    seccomp.write_text(json.dumps({
         "defaultAction": "SCMP_ACT_ALLOW",
         "syscalls": [{"names": ["sched_setaffinity"], "action": "SCMP_ACT_ERRNO", "errnoRet": 1}],
     }))
@@ -95,14 +107,15 @@ def shipped_scanner(config, model_volume):
     if subprocess.run(["podman", "image", "exists", shipped["image"]]).returncode != 0:
         _podman("pull", "--quiet", shipped["image"], timeout=1800)
     env = [f"--env={e['name']}={e['value']}" for e in shipped["env"]]
+    command = [f"--entrypoint={json.dumps(shipped['command'])}"] if "command" in shipped else []
     started = subprocess.run(
         ["taskset", "--cpu-list", ",".join(map(str, cpus)), "podman", "run", "--detach",
          "--log-driver=k8s-file", f"--user={shipped['securityContext']['runAsUser']}",
          "--read-only", "--read-only-tmpfs=false", "--cap-drop=ALL",
-         f"--security-opt=seccomp={config / 'seccomp.json'}", *env,
+         f"--security-opt=seccomp={seccomp}", *env, *command,
          # The same figure for both leaves no swap, as in a pod.
          f"--memory={memory_limit()}b", f"--memory-swap={memory_limit()}b",
-         f"--volume={model_volume}:/tmp:U", f"--volume={config}:/etc/llm-guard:ro",
+         f"--volume={model_volume}:/tmp:U", *mounts,
          "--publish=127.0.0.1::8000", shipped["image"]],
         capture_output=True, text=True, timeout=120,
     )
@@ -129,14 +142,15 @@ def shipped_scanner(config, model_volume):
                 time.sleep(1)
         yield container, url
     finally:
-        # The image's PID 1 is a shell that ignores SIGTERM, so there is nothing to wait for.
+        # Nothing in the container outlives the tests, so there is nothing to wait for.
         _podman("rm", "--force", "--time=0", container)
 
 
 @pytest.fixture(scope="module")
 def scanner(tmp_path_factory):
-    with shipped_scanner(tmp_path_factory.mktemp("scanner"), MODEL_VOLUME) as running:
-        yield running
+    with shipped_scanner(tmp_path_factory.mktemp("scanner"), MODEL_VOLUME) as (container, url):
+        # What each thread had used before the first scan, for the test that counts threads.
+        yield container, url, _cpu_seconds_by_thread(container)
 
 
 @pytest.fixture
@@ -152,6 +166,29 @@ def guard(scanner, tmp_path):
         yield post
 
 
+def _cpu_seconds_by_thread(container):
+    """CPU seconds used so far by each thread in the container, main threads left out."""
+    listing = _podman("exec", container, "sh", "-c", (
+        "for t in /proc/[0-9]*/task/*; do echo $t $(cat $t/schedstat 2>/dev/null); done"
+    ))
+    used = {}
+    for line in listing.splitlines():
+        task, *stat = line.split()
+        _, _, pid, _, tid = task.split("/")
+        if stat and tid != pid:
+            used[tid] = int(stat[0]) / 1e9
+    return used
+
+
+def _scan(url, text):
+    request = urllib.request.Request(
+        url + "/scan/prompt", data=json.dumps({"prompt": text}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return json.load(response)
+
+
 def _messages(chat):
     return {"messages": [{"role": role, "content": text} for role, text in chat]}
 
@@ -162,6 +199,31 @@ def _prompt_scans(container):
         timeout=60,
     ).stdout
     return logs.count('"POST /scan/prompt HTTP/1.1" 200')
+
+
+def test_the_classifier_runs_one_thread_per_cpu_of_the_limit(scanner):
+    """ONNX Runtime runs a scan on the thread that asks for it and on the pool it started at load.
+
+    The pool is found by what it does: threads that were there before the first scan and spend CPU
+    time on scans. The server's main thread answers HTTP, and its threads that ask for scans start
+    with the first one, so neither is counted.
+    """
+    container, url, before = scanner
+    for _role, text in CHAT:
+        _scan(url, text)
+    after = _cpu_seconds_by_thread(container)
+    worked = {t: after[t] - used for t, used in before.items() if t in after}
+    pool = [t for t, seconds in worked.items() if seconds > 0.05]
+    limit = int(_container(SCANNER_MANIFEST, "llm-guard")["resources"]["limits"]["cpu"])
+    assert len(pool) + 1 == limit, f"{len(pool)} pool threads and the caller at {limit} CPUs: {worked}"
+
+
+def test_a_20_message_chat_is_answered_on_the_first_request_after_a_restart(scanner, guard):
+    before = _prompt_scans(scanner[0])
+    status, reply = guard("request", _messages(CHAT))
+    assert status == 200, f"refused after {_prompt_scans(scanner[0]) - before} scans: {reply}"
+    assert set(reply["action"]) == {"reason"}, reply
+    assert _prompt_scans(scanner[0]) - before == len(CHAT) == 20
 
 
 def test_a_20_message_chat_is_answered_on_every_turn(scanner, guard):

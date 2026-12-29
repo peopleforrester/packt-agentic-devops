@@ -69,6 +69,42 @@ data:
           match_type: search
           redact: true
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: llm-guard-server
+  namespace: kagent
+  labels:
+    app: llm-guard
+    app.kubernetes.io/part-of: agentic-platform
+data:
+  serve.py: |
+    # ABOUTME: Starts LLM Guard's API with its prompt-injection classifier held to OMP_NUM_THREADS threads.
+    # ABOUTME: Replaces the image's entrypoint.sh, which runs the same server and cannot set the count.
+    #
+    # ONNX Runtime runs the classifier. Left alone it starts one thread per core of the node, whatever
+    # the CPU limit, and the kernel throttles them. It reads no environment variable for the count, and
+    # scanners.yml has no key for it, so it is set here on the model definition the API loads. LLM
+    # Guard passes a model's kwargs to optimum, which hands session_options to ONNX Runtime.
+    #
+    # This covers PromptInjection, the one scanner in scanners.yml that loads a model. A second one
+    # that does needs the same line for its own model.
+    import os
+
+    import uvicorn
+    from llm_guard.input_scanners.prompt_injection import V2_MODEL
+    from onnxruntime import SessionOptions
+
+    options = SessionOptions()
+    options.intra_op_num_threads = int(os.environ["OMP_NUM_THREADS"])
+    V2_MODEL.kwargs["session_options"] = options
+
+    # The settings entrypoint.sh gives uvicorn at 0.3.16, with its default of one worker.
+    uvicorn.run(
+        "app.app:create_app", factory=True, host="0.0.0.0", port=8000,
+        proxy_headers=True, forwarded_allow_ips="*", timeout_keep_alive=2,
+    )
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -98,6 +134,7 @@ spec:
         - name: llm-guard
           image: ghcr.io/peopleforrester/llm-guard-api:0.3.16
           imagePullPolicy: IfNotPresent
+          command: ["python", "/opt/llm-guard/serve.py"]
           env:
             - name: CONFIG_FILE
               value: /etc/llm-guard/scanners.yml
@@ -106,7 +143,8 @@ spec:
             - name: HF_HOME
               value: /tmp/huggingface
             # One thread per CPU in the limit below. PyTorch otherwise starts one per CPU of the
-            # node, and the kernel then throttles them all.
+            # node, and the kernel then throttles them all. serve.py gives ONNX Runtime the same
+            # number.
             - name: OMP_NUM_THREADS
               value: "2"
           ports:
@@ -119,7 +157,7 @@ spec:
             limits:
               # An agent's turn is several messages, each scanned in its own call, and the adapter
               # has 8 seconds for all of them. At one CPU a system prompt alone took 2 to 6 seconds
-              # on a workstation, and at two it took 1 to 2.
+              # on a workstation, and at two it took 1 to 2, both with a classifier thread per core.
               cpu: "2"
               # Loading the model takes more memory than scanning with it, and most on a first start,
               # which has just downloaded it. Process memory peaked at 1.8 to 2.1 GiB there and
@@ -161,12 +199,18 @@ spec:
             - name: scanners
               mountPath: /etc/llm-guard
               readOnly: true
+            - name: server
+              mountPath: /opt/llm-guard
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
         - name: scanners
           configMap:
             name: llm-guard-scanners
+        - name: server
+          configMap:
+            name: llm-guard-server
 ---
 apiVersion: v1
 kind: Service
