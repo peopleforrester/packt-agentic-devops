@@ -555,3 +555,15 @@ What it changes: two renders of every vendored chart an Application installs are
 - With the old values, a second render replaced the certificate and the webhook refused Ingresses with `x509: certificate signed by unknown authority` for about 10 seconds, until the pods reloaded. So the defect did break the webhook, briefly, each time Argo CD applied a render.
 
 Argo CD itself was not part of that run, and neither was a provisioning run after cert-manager had taken over. No EKS cluster has run this yet.
+
+## question 4256: the push to the publisher's main stays Michael's (issue #78)
+
+Date: 2026-12-28
+
+Question: question 4256 was answered "Go ahead: approving what publishes nothing live: proceeds". Does that let a run push `cluster-run-phase-7-and-8-defects.patch` to the publisher's `main`?
+
+Answer: no. The answer covers work that publishes nothing live, and the publisher's repository is public, so a push there reaches readers at once under Michael's name. The independent judge refused this same push on 2026-12-27 for that reason and named Michael as the one who makes or approves it (peopleforrester/hecaton#1718). The answer was given by rule, and its own text says Michael did not decide it.
+
+Decided by: hecaton's run on #78, applying the refusal and the entries for questions 3889 and #65 above.
+
+What it changes: nothing is pushed. Michael's request, with the changes, both options and the commands, is the comment https://github.com/peopleforrester/packt-agentic-devops/issues/78#issuecomment-8168682680. The issue waits for him to push or to hold the patch for #129.
