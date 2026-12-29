@@ -79,11 +79,14 @@ curl -sS -w '\n%{http_code}\n' http://127.0.0.1:8080/v1/chat/completions \
 `max_tokens` is 16 because a handful of tokens proves the model answered, and a
 longer answer from vLLM on CPU risks the request timing out mid-demo.
 
-A refusal alone does not prove a block. agentgateway answers 503
-`failed to process LLM request` when the guard webhook is unreachable, a
-missing route answers 404, and a broken model answers 5xx. Only a 4xx whose body
-names `PromptInjection` is LLM Guard's verdict. To apply the same judgement the
-gate applies, pipe each curl's output into the verdict script, for example:
+A refusal alone does not prove a block. When the guard webhook fails or is
+unreachable, agentgateway answers 503. An unscanned prompt gets
+`failed to process LLM request: prompt guard failed`, and an unscanned model
+answer gets `failed to process LLM response: prompt guard failed`. A missing
+route answers 404, and a broken model answers 5xx.
+Only a 4xx whose body names `PromptInjection` is LLM Guard's verdict. Pipe each
+curl's output into the verdict script to apply the same judgement the gate
+applies.
 
 ```bash
 curl -sS -w '\n%{http_code}\n' http://127.0.0.1:8080/v1/chat/completions \

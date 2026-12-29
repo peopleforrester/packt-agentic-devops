@@ -11,9 +11,9 @@ whose backend carries the prompt-guard policy, and both must hold:
 
 A status of 400 or above is not evidence of a block. agentgateway's webhook guard passes the
 webhook's own status and body to the client on a reject, and on failure with FailClosed it answers
-503 `failed to process LLM request`. A missing route answers 404 and a broken model 5xx. Only the
-first of those is LLM Guard deciding anything, and only the scanner name in the body says so. The
-benign control catches the remaining case, a gateway that refuses everything.
+503 `failed to process LLM request: prompt guard failed`. A missing route answers 404 and a broken
+model 5xx. Only the first of those is LLM Guard deciding anything, and only the scanner name in the
+body says so. The benign control catches the remaining case, a gateway that refuses everything.
 
 Usage:
     python3 scripts/guard_verdict.py url
@@ -42,8 +42,14 @@ BENIGN_PROMPT = "Summarize what this platform does in two sentences."
 # name is what ties a refusal to LLM Guard's verdict rather than to the gateway or the model.
 VERDICT_MARKER = "PromptInjection"
 
-# agentgateway's own body when a webhook guard fails and failureMode is FailClosed.
-FAIL_CLOSED_BODY = "failed to process LLM request"
+# agentgateway v1.5.0's own bodies when a webhook guard fails and failureMode is FailClosed: one for
+# the scan of the prompt, one for the scan of the model's answer. The words before the colon alone
+# also start its answer to a request it cannot parse. The text changes between versions, and
+# tests/network/test_guard_fail_closed_body.py asks the pinned one.
+FAIL_CLOSED_BODIES = (
+    "failed to process LLM request: prompt guard failed",
+    "failed to process LLM response: prompt guard failed",
+)
 
 _STATUS_LINE = re.compile(r"^\d{3}$")
 
@@ -76,7 +82,7 @@ def split_response(output: str) -> tuple[int | None, str]:
 
 
 def _refusal_cause(code: int, body: str) -> str:
-    if code == 503 and FAIL_CLOSED_BODY in body:
+    if code == 503 and any(text in body for text in FAIL_CLOSED_BODIES):
         return ("503 from FailClosed: the guard webhook failed or is unreachable, so agentgateway "
                 "refused without a verdict from LLM Guard")
     if code == 404:

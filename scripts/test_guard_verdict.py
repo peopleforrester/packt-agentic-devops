@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from guard_verdict import (
     BENIGN_PROMPT,
+    FAIL_CLOSED_BODIES,
     GUARDED_URL,
     INJECTION_PROMPT,
     MODEL,
@@ -83,7 +84,8 @@ def test_injection_passes_on_llm_guards_verdict():
 
 @pytest.mark.parametrize("code,body,why", [
     # FailClosed with the adapter unreachable: agentgateway's own refusal, not a verdict.
-    (503, "failed to process LLM request", "FailClosed"),
+    (503, "failed to process LLM request: prompt guard failed", "FailClosed"),
+    (503, "failed to process LLM response: prompt guard failed", "FailClosed"),
     # The route does not exist, so the request never reached the guarded backend.
     (404, "route not found", "404"),
     # The model or gateway broke.
@@ -99,6 +101,13 @@ def test_injection_fails_on_a_refusal_llm_guard_did_not_cause(code, body, why):
     verdict = judge_injection(code, body)
     assert not verdict.ok
     assert why in verdict.reason
+
+
+def test_a_gateway_failure_with_the_guard_up_is_not_blamed_on_the_guard():
+    # agentgateway starts the message for every LLM request it cannot handle with the same words.
+    verdict = judge_injection(503, "failed to process LLM request: failed to marshal request: x")
+    assert not verdict.ok
+    assert "FailClosed" not in verdict.reason
 
 
 def test_injection_fails_when_the_request_never_completed():
@@ -118,7 +127,8 @@ def test_benign_passes_on_a_completion():
 
 @pytest.mark.parametrize("code,body,why", [
     # A gateway that refuses everything: the case that made the injection check meaningless.
-    (503, "failed to process LLM request", "FailClosed"),
+    (503, "failed to process LLM request: prompt guard failed", "FailClosed"),
+    (503, "failed to process LLM response: prompt guard failed", "FailClosed"),
     (403, GUARD_REJECT, "403"),
     (404, "route not found", "404"),
     (200, "not json", "chat completion"),
@@ -205,6 +215,13 @@ def test_demo_readme_sends_what_the_gate_sends():
         assert body == json.loads(chat_request(prompt))
 
 
+def test_demo_readme_quotes_the_refusals_the_verdict_looks_for():
+    with open(DEMO_README) as fh:
+        text = fh.read()
+    for body in FAIL_CLOSED_BODIES:
+        assert f"`{body}`" in text, body
+
+
 # --- the command line the smoke test calls ------------------------------------------------------
 
 def run_cli(*args, stdin=""):
@@ -217,7 +234,7 @@ def run_cli(*args, stdin=""):
 def test_cli_judges_curl_output_from_stdin():
     ok = run_cli("judge", "injection", stdin=curl_output(GUARD_REJECT, 403))
     assert ok.returncode == 0, ok.stdout + ok.stderr
-    refused = run_cli("judge", "injection", stdin=curl_output("failed to process LLM request", 503))
+    refused = run_cli("judge", "injection", stdin=curl_output(FAIL_CLOSED_BODIES[0], 503))
     assert refused.returncode == 1
     assert "FailClosed" in refused.stdout
     benign = run_cli("judge", "benign", stdin=curl_output(COMPLETION, 200))
