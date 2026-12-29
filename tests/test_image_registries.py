@@ -27,8 +27,8 @@ CONTEXT = "recorded-cluster"
 
 # Answers just enough for each caller to carry on to its next image: the context guard matches, the
 # Applications are healthy, admission denies a dry run, and an in-cluster request finds a trace and a
-# catalog entity, which ends the gates' polling. The smoke test reads that answer from the run itself,
-# and the gates read it from the log of a pod that has finished.
+# catalog entity, which ends the gates' polling. The smoke test and the gates read that answer from the
+# log of a pod that has finished.
 RECORDER = f"""#!{sys.executable}
 import json, os, sys
 
@@ -43,7 +43,7 @@ elif tool == "kubectl":
         sys.exit("denied by the admission webhook")
     if "current-context" in args:
         print("{CONTEXT}")
-    elif "run" in args or "logs" in args:
+    elif "logs" in args:
         print('{{"traceID": "0", "items": ["recorded"]}}\\n200')
     elif "jsonpath={{.status.phase}}" in args:
         print("Succeeded")
@@ -122,13 +122,19 @@ def _assert_builds_and_pushes_on_ghcr(recorder, result):
     _assert_all_on_ghcr([args[-1] for args in pushes], result)
 
 
+def _pods_run(recorder):
+    """Arguments of each recorded kubectl run that creates a pod."""
+    return [args for args in recorder.calls("kubectl")
+            if "run" in args and not any(a.startswith("--dry-run") for a in args)]
+
+
 def test_the_smoke_test_pulls_from_ghcr(recorder, cluster_env):
     result = recorder.run("bash", "scripts/smoke-test.sh", **cluster_env)
     pulled, dry_run = recorder.kubectl_images()
     _assert_all_on_ghcr(pulled, result)
     assert dry_run, "the admission check sent no dry run, so the smoke test stopped early"
     # The Tempo search is the last check, so every request before it was recorded too.
-    assert any("tempo" in arg for arg in recorder.calls("kubectl")[-1]), result.stderr
+    assert any("tempo" in arg for arg in _pods_run(recorder)[-1]), result.stderr
 
 
 def test_the_phase_gates_pull_from_ghcr(recorder, cluster_env, tmp_path):

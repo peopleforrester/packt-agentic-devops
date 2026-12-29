@@ -65,8 +65,8 @@ def chat_request(prompt: str, max_tokens: int = 16) -> str:
 def split_response(output: str) -> tuple[int | None, str]:
     """Split incluster curl output into (status, body).
 
-    curl's -w writes the status on its own line after the body. The last such line is the status;
-    anything after it is kubectl's pod-deletion notice, which lands on stdout.
+    curl's -w writes the status on its own line after the body. The last such line is the status.
+    Anything after it is dropped: `kubectl run --rm -i` prints its pod-deletion notice there.
     """
     lines = output.split("\n")
     for i in range(len(lines) - 1, -1, -1):

@@ -5,6 +5,8 @@ set -euo pipefail
 
 KUBECONFIG_FILE="${KUBECONFIG_FILE:-}"
 EXPECTED_CONTEXT="${EXPECTED_CONTEXT:-}"
+# Seconds an in-cluster curl pod may take to finish, image pull included.
+CURL_POD_TIMEOUT="${CURL_POD_TIMEOUT:-120}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
@@ -31,12 +33,30 @@ guard_context() {
         log "ABORT: context '${ctx}' does not match expected '${EXPECTED_CONTEXT}'"; exit 1; }
 }
 
-# Run a one-shot curl inside the cluster and echo "<http_code>\n<body>".
-incluster_curl() {
-    local url="$1"; shift
-    kc run smoke-curl-"$RANDOM" --rm -i --restart=Never --image=ghcr.io/peopleforrester/curl:8.11.0 \
-        --command -- curl -sS -m 20 -o - -w '\n%{http_code}\n' "$@" "${url}" 2>/dev/null
-}
+# Run a one-shot curl inside the cluster and echo the pod's log: "<body>\n<http_code>".
+# The pod runs detached and its log is read once it has finished. `kubectl run --rm -i` attaches to
+# the pod instead, and a curl that finishes quickly races that attach and can lose its output.
+# The body is a subshell, so the trap removes the pod however the request ends.
+incluster_curl() (
+    url="$1"; shift
+    pod="smoke-curl-${RANDOM}-${RANDOM}"
+    kc run "${pod}" --restart=Never --image=ghcr.io/peopleforrester/curl:8.11.0 \
+        --command -- curl -sS -m 20 -o - -w '\n%{http_code}\n' "$@" "${url}" >/dev/null || exit 1
+    trap 'kc delete pod "${pod}" --wait=false >/dev/null' EXIT
+
+    log "WAIT  ${url} from pod ${pod}, up to ${CURL_POD_TIMEOUT}s"
+    deadline=$((SECONDS + CURL_POD_TIMEOUT))
+    phase=""
+    until [[ "${phase}" == "Succeeded" || "${phase}" == "Failed" ]]; do
+        if ((SECONDS > deadline)); then
+            log "curl pod ${pod} was still ${phase:-unscheduled} after ${CURL_POD_TIMEOUT}s"
+            exit 1
+        fi
+        sleep 1
+        phase="$(kc get pod "${pod}" -o 'jsonpath={.status.phase}')" || exit 1
+    done
+    kc logs "${pod}"
+)
 
 check_components_healthy() {
     local out unhealthy
@@ -86,10 +106,11 @@ check_guarded_inference() {
 }
 
 check_tempo_ai_spans() {
-    # Tempo HTTP API on 3200. Look for a gen_ai span via TraceQL.
+    # Tempo HTTP API on 3200. Look for a gen_ai span via TraceQL, by attribute: a span is named for
+    # its operation and target (invoke_agent platform_helper), so none has a gen_ai name.
     local url='http://tempo.observability.svc:3200/api/search'
     local resp code
-    resp="$(incluster_curl "${url}" --get --data-urlencode 'q={ name =~ "gen_ai.*" }' || true)"
+    resp="$(incluster_curl "${url}" --get --data-urlencode 'q={ span.gen_ai.operation.name != "" }' || true)"
     code="$(printf '%s' "${resp}" | tail -n1)"
     if [[ "${code}" == "200" && "${resp}" == *"traceID"* ]]; then
         pass "tempo: AI-plane (gen_ai) spans present"
