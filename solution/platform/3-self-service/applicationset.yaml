@@ -18,6 +18,9 @@ spec:
     - missingkey=error
   generators:
     - scmProvider:
+        # Unset, the generator returns the repository's SSH address, which this platform serves
+        # nowhere and the agent-services project refuses.
+        cloneProtocol: https
         gitea:
           # The org the golden-path scaffolder publishes generated agent repos under, and
           # that this generator scans for repos carrying a root manifests/ dir. It is the
@@ -45,7 +48,8 @@ spec:
       # Application from a template that appears to hand out far less.
       project: agent-services
       source:
-        repoURL: "{{ .url }}"
+        # For Gitea, Argo CD fills url with the repository's page, which has no .git suffix.
+        repoURL: "{{ .url }}.git"
         targetRevision: "{{ .branch }}"
         path: manifests
       destination:

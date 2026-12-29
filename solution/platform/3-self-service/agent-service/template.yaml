@@ -98,7 +98,9 @@ spec:
       action: catalog:register
       input:
         repoContentsUrl: ${{ steps.publish.output.repoContentsUrl }}
-        catalogInfoPath: /catalog-info.yaml
+        # No leading slash. publish:gitea returns <repo>/src/branch/main/, and Backstage resolves a
+        # path with a slash from the repository's root, which drops the branch from the URL.
+        catalogInfoPath: catalog-info.yaml
   output:
     links:
       - title: Repository
