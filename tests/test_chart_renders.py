@@ -6,6 +6,7 @@
 # 2026-12-28, and the load balancer controller's webhook certificate had the same defect. `helm
 # template` renders without a cluster too, so two runs of it show what Argo CD would keep replacing.
 # These tests need helm on PATH and no network.
+import configparser
 import copy
 import glob
 import os
@@ -97,6 +98,29 @@ def test_a_chart_that_generates_its_certificate_is_caught():
     app = copy.deepcopy(APPLICATIONS[CONTROLLER])
     app["spec"]["source"]["helm"]["valuesObject"]["enableCertManager"] = False
     assert _changed(_render(app), _render(app)) == [f"{CONTROLLER}/templates/webhook.yaml"]
+
+
+def test_grafana_keeps_the_plugins_it_ships_with():
+    """Grafana's own startup update cannot replace a bundled plugin on a read-only root filesystem.
+
+    It stops the plugin, fails to delete the old copy and leaves it unregistered. On 2026-12-29 Loki,
+    Tempo and Prometheus had no plugin 20 seconds after the pod started, and Argo CD showed Healthy.
+    """
+    app = APPLICATIONS["kube-prometheus-stack"]
+    grafana = _objects(_helm(
+        "template", "kube-prometheus-stack", _tarball(app), "--values", "-",
+        "--show-only", "charts/grafana/templates/deployment.yaml",
+        "--show-only", "charts/grafana/templates/configmap.yaml",
+        values=yaml.safe_dump(app["spec"]["source"]["helm"]["valuesObject"]),
+    ))
+    (pod,) = [doc["spec"]["template"]["spec"] for (kind, _), doc in grafana.items() if kind == "Deployment"]
+    (container,) = [c for c in pod["containers"] if c["name"] == "grafana"]
+    assert container["securityContext"]["readOnlyRootFilesystem"] is True, (
+        "the root filesystem is writable now, so read again whether the plugin update still has to be off"
+    )
+    ini = configparser.ConfigParser(interpolation=None)
+    ini.read_string(grafana["ConfigMap", "kube-prometheus-stack-grafana"]["data"]["grafana.ini"])
+    assert ini.get("plugins", "preinstall_auto_update", fallback="unset") == "false"
 
 
 # --- The controller's certificate at provisioning, before cert-manager exists --------------------

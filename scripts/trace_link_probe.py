@@ -12,6 +12,9 @@ silently on a cluster, so this follows them the way a reader does:
   3. In Explore, open the line and click "View trace". The Tempo pane must show that trace ID.
   4. In the trace, open the span and click "Related logs". The Loki pane it opens must show the line.
 
+Before the request it asks Grafana for the Loki and Tempo plugins. A data source outlives its plugin,
+so without one every hop answers 404 while the pod is Ready and the data sources are listed.
+
 The upstream does not have to answer. agentgateway logs and traces a request it refuses too, so the
 status is reported and not judged.
 
@@ -103,6 +106,20 @@ def linked_logs_query(href: str, trace_id: str) -> str:
     raise ProbeError(f"the trace's logs link does not ask Loki for trace {trace_id}: {href}")
 
 
+def require_plugins(session: requests.Session, grafana: str) -> None:
+    """Refuse to look for the link when Grafana cannot query the two data sources it joins."""
+    for plugin in ("loki", "tempo"):
+        status = session.get(urljoin(grafana, f"/api/plugins/{plugin}/settings"), timeout=30).status_code
+        if status == 404:
+            raise ProbeError(
+                f"Grafana has no {plugin} plugin, so it cannot query {plugin}. Its log says why, under "
+                "plugin.backgroundinstaller. An update at startup removes a bundled plugin when the root "
+                "filesystem is read-only, unless grafana.ini sets plugins.preinstall_auto_update to false"
+            )
+        if status != 200:
+            raise ProbeError(f"Grafana answered HTTP {status} for its {plugin} plugin")
+
+
 def poll(what: str, seconds: int, attempt):
     """Call attempt() until it returns something, for at most `seconds`."""
     deadline = time.monotonic() + seconds
@@ -171,12 +188,13 @@ def click_through(grafana: str, password: str, path: str, trace_id: str, evidenc
 
 
 def probe(grafana: str, gateway: str, password: str, evidence: Path, wait: int) -> dict:
+    session = requests.Session()
+    session.auth = ("admin", password)
+    require_plugins(session, grafana)
+
     path = f"/mcp/trace-link-{uuid.uuid4().hex[:12]}"
     status = requests.get(f"{gateway}{path}", timeout=60).status_code
     print(f"GET {path} through {SERVICE}: HTTP {status}", file=sys.stderr)
-
-    session = requests.Session()
-    session.auth = ("admin", password)
 
     def line():
         answer = session.get(

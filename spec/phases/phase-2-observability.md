@@ -13,7 +13,7 @@
 **Test criteria (tests/test_phase_2_observability.py):**
 - The observability Applications are Synced and Healthy
 - Prometheus and Alertmanager PVCs are Bound
-- Grafana is reachable and has Loki and Tempo datasources (Tempo on 3200)
+- Grafana is reachable, has Loki and Tempo datasources (Tempo on 3200), and can query both
 - The OpenTelemetry Collector daemonset has a pod Ready on each node
 - A test trace sent via OTLP appears in Tempo
 
@@ -24,6 +24,7 @@
 - Apply kube-prometheus-stack operator CRDs server-side before the release; Helm does not upgrade these CRDs and they exceed the client-side annotation limit.
 - Disable the kubeScheduler, kubeControllerManager, and kubeEtcd scrape targets; the EKS control plane is managed and not scrapable.
 - Give Grafana's admin login its own Secret, generated once by External Secrets (`grafana-admin`), and name it in `grafana.admin.existingSecret`. Left to itself the chart generates a password on every Argo CD render, which rewrites the login and restarts Grafana.
+- Set `grafana.grafana.ini.plugins.preinstall_auto_update` to `false`. Grafana updates its bundled plugins at startup, the chart gives it a read-only root filesystem, and the failed update leaves Loki, Tempo and Prometheus with no plugin while the pod stays Ready.
 - The OpenTelemetry Collector chart has no default mode or image repository; set both explicitly. OpenTelemetry is CNCF Graduated (May 2026).
 - Loki monolithic for the demo; Simple Scalable is deprecated. Object storage (S3), not the bundled MinIO.
 

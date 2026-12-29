@@ -587,3 +587,22 @@ What it changes: the patch can be pushed at any point, before or after the serie
 - With the publisher's current manifest, each hard refresh replaced the certificate, and the webhook refused Ingresses while the pods held the old one. Four ordinary refreshes and a sync did not replace it.
 
 This also covers the Argo CD part that #135 could not run, for chart 3.4.0. No EKS cluster has run the patch.
+
+## Grafana does not update its bundled plugins at startup (issue #93)
+
+Date: 2026-12-28
+
+Question: the cluster check of 2026-12-29 UTC found Grafana 13.2.1 with no Loki, Tempo or Prometheus plugin about 20 seconds after it started, while its Application was Healthy. Grafana updates its bundled plugins in the background at startup. The chart gives it a read-only root filesystem, so each update stops the plugin, fails to delete the old copy and leaves it unregistered. What stops that?
+
+Answer: `grafana.ini` sets `plugins.preinstall_auto_update` to `false`. Grafana then keeps the plugin versions its image ships, which are the ones the chart pin was chosen with.
+
+- `preinstall_disabled: true` would also work, and would remove the Drilldown apps that Grafana downloads at startup. Nothing here needs them gone.
+- A writable root filesystem would let the updates through, and each build would then run whatever plugin versions grafana.com had that day.
+
+Decided by: hecaton's run on #93.
+
+What it changes: `tests/test_chart_renders.py` fails if the rendered Grafana has a read-only root filesystem and the update is on. The phase 2 gate asks Grafana for each data source's health, because it still lists a data source whose plugin is gone. `scripts/trace_link_probe.py` names a missing plugin before it sends its request.
+
+This was run on 2026-12-28 on one host with rootless Podman: the pinned Grafana, Loki, Tempo, collector and agentgateway images, with the configuration the charts render from this repository. With the old values Grafana answered 404 for all three plugins. With the setting it answered 200, and the probe clicked from the log line to its trace and back. Loki was reached directly there, without the chart's nginx gateway, and agentgateway ran from a hand-written file with the same settings as the `gateway-audit-log` policy. No cluster has run it yet.
+
+The publisher's repository does not have this fault. Its Grafana, 13.0.2 from chart 86.3.2, has a writable root filesystem, and its Loki, Tempo and Prometheus plugins were still registered 40 seconds after a start with that chart's `grafana.ini`.

@@ -54,6 +54,14 @@ def test_grafana_has_loki_and_tempo_datasources():
     compact = body.replace(" ", "")
     assert '"type":"loki"' in compact and '"type":"tempo"' in compact, \
         f"loki/tempo datasources not found; body starts: {body[:300]}"
+    # Grafana still lists a datasource whose plugin is gone, so each one has to answer as well.
+    for uid in ("loki", "tempo"):
+        health = incluster_curl(
+            "http://kube-prometheus-stack-grafana.observability.svc/api/datasources/uid/%s/health" % uid,
+            "-u", "admin:%s" % password,
+            ns="observability",
+        )
+        assert '"status":"OK"' in health.replace(" ", ""), f"Grafana cannot query {uid}: {health[:300]}"
 
 
 @pytest.mark.integration

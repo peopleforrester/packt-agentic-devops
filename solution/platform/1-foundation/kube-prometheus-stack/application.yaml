@@ -42,6 +42,12 @@ spec:
           # every render, and ArgoCD rewrites the login and restarts Grafana again and again.
           admin:
             existingSecret: grafana-admin
+          # Grafana updates its bundled plugins at startup unless this is off. The chart mounts its
+          # root filesystem read-only, so each update stops the plugin, fails to replace it and leaves
+          # it unregistered: Loki, Tempo and Prometheus stop answering while the pod stays Ready.
+          grafana.ini:
+            plugins:
+              preinstall_auto_update: false
           # The stack provisions Prometheus and Alertmanager as datasources but not Loki or
           # Tempo, so logs and traces are invisible in Grafana and the phase-2 datasource
           # check fails. Wire both to their in-cluster Services: the Loki gateway (port 80)
