@@ -79,12 +79,12 @@ Argo CD v3.4.4, in the platform's Backstage image and against Gitea 1.26.1. Issu
 passing cluster run before any `book-print-*` patch is pushed, and those five go together.
 
 No patch in the series edits the publisher's `README.md` or `prompts/prompt-library.md`, so the
-series does not wait for `prompt-library-and-errata.patch`, which goes on after it. The other eight
-patches belong to other issues. Six apply before or after the series. Two of them,
-`guard-fail-closed-message.patch` and `smoke-test-reads-the-pod-log.patch`, need the series first and
-stay out of it, so that the tree the cluster run tests does not change. All eight apply before or
-after `prompt-library-and-errata.patch`: on 2026-12-29 all twenty-seven gave one tree in each of four
-orders.
+series does not wait for `prompt-library-and-errata.patch`, which goes on after it. The other nine
+patches belong to other issues. Six apply before or after the series. Three of them,
+`guard-fail-closed-message.patch`, `smoke-test-reads-the-pod-log.patch` and
+`llm-guard-first-start-memory.patch`, need the series first and stay out of it, so that the tree the
+cluster run tests does not change. All nine apply before or after `prompt-library-and-errata.patch`:
+on 2026-12-29 all twenty-eight gave one tree in each of four orders.
 
 ## Every patch
 
@@ -117,6 +117,7 @@ orders.
 | `agent-policy-reports.patch` | the series up to `in-cluster-curl-reads-the-pod-log.patch`. Eighteenth and last. It also applies to publisher `main` at `1131e55` alone. | Issue #128. Kyverno's reports controller may not read kagent Agents, so no policy report could cover one. This was read from the chart's rendered roles while looking into the failed run; the run did not get far enough to show it. The Kyverno Application now grants get, list and watch on `agents`. `tests/test_policy_report_permissions.py` holds the grant. |
 | `guard-fail-closed-message.patch` | the series, all eighteen patches. It does not apply to `1131e55` alone. | Issue #142. `scripts/guard_verdict.py` and the LLM Guard demo README quoted `failed to process LLM request` as the 503 body when the prompt guard is down. The publisher's agentgateway v1.3.0 answers `processing failed: prompt guard failed`, so the script blamed the gateway or the model. On 2026-12-29 that image was run on one host with a stand-in model and guard, and it gave that body with the guard unreachable, with a guard that answered 502 to the prompt's scan, and with one that answered 502 to the answer's scan. The script looks for the whole message, because v1.3.0 starts its 503 for a request it cannot parse with the same two words. The verdict was a failure before and still is. The publisher's suite passes with this patch and the next one after the series (191 passed, 49 skipped, the same skips as the series). |
 | `smoke-test-reads-the-pod-log.patch` | the series, all eighteen patches, before or after `guard-fail-closed-message.patch`. It is not in the series, and it does not apply to `1131e55` alone. | Issues #142 and #149. `scripts/smoke-test.sh` had its own `kubectl run --rm -i`, the command `in-cluster-curl-reads-the-pod-log.patch` removed from the phase gates because it can lose a pod's output. The smoke test now starts the pod, waits for it to finish, reads its log and deletes it, and it prints kubectl's errors where it discarded them. Its Tempo check searched for spans named `gen_ai.*`, and no span has such a name, so it could not pass on any cluster. It now matches the `gen_ai.operation.name` attribute, the query the phase 5 gate uses. The curl image stays `curlimages/curl:8.12.1`, as `book-print-curl-8.12.1.patch` leaves it. `tests/test_smoke_test.py` runs the whole script against a stand-in kubectl. No cluster has run it. |
+| `llm-guard-first-start-memory.patch` | the series, all eighteen patches, before or after the two patches above. It is not in the series, and it does not apply to `1131e55` alone. | Issue #156, the publisher's copy of #147. LLM Guard's memory limit goes from 2Gi to 3Gi. The publisher's manifest after the series has the same image, scanner list and settings as this repo's, which was killed for memory at 2Gi on a first start with an empty model directory and passed at 3Gi. That was on one host with podman on 2026-12-29. No cluster has run it, and nobody has checked whether a pod killed at 2Gi recovers on its second start. The memory request stays at 512Mi. `tests/test_llm_guard_adapter.py` fails if the limit drops below 3Gi. The publisher's suite passes with this patch after the series (186 passed, 49 skipped, the same skips as the series). |
 
 ## Before `prompt-library-and-errata.patch` is pushed
 

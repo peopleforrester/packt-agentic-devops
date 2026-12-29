@@ -1,0 +1,50 @@
+From 294f96ec643337df53b1fa234b0e2821093d1468 Mon Sep 17 00:00:00 2001
+From: hecaton <hecaton@localhost>
+Date: Tue, 29 Dec 2026 10:02:41 +0100
+Subject: [PATCH] Give LLM Guard the memory its first start needs
+
+The scanner downloads its model on a first start and then loads it, which
+took the process from 0.5 GiB to between 1.8 and 2.1 GiB. At the 2Gi limit
+the kernel killed it, on one host with an empty model directory and this
+image and scanner config. The limit is now 3Gi, where the same start
+finished.
+---
+ .../2-ai-plane/llm-guard/manifests/llm-guard.yaml         | 5 ++++-
+ tests/test_llm_guard_adapter.py                           | 8 ++++++++
+ 2 files changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/solution/platform/2-ai-plane/llm-guard/manifests/llm-guard.yaml b/solution/platform/2-ai-plane/llm-guard/manifests/llm-guard.yaml
+index 67744e1..7d26f54 100644
+--- a/solution/platform/2-ai-plane/llm-guard/manifests/llm-guard.yaml
++++ b/solution/platform/2-ai-plane/llm-guard/manifests/llm-guard.yaml
+@@ -121,7 +121,10 @@ spec:
+               # has 8 seconds for all of them. At one CPU a system prompt alone took 2 to 6 seconds
+               # on a workstation, and at two it took 1 to 2.
+               cpu: "2"
+-              memory: "2Gi"
++              # Loading the model takes more memory than scanning with it, and most on a first start,
++              # which has just downloaded it. Process memory peaked at 1.8 to 2.1 GiB there and
++              # settled at about 1.7, and at a 2Gi limit the kernel killed the container.
++              memory: "3Gi"
+           # With lazy_load false the server binds only after the models load, which includes
+           # their first download. Up to ten minutes before liveness may restart it.
+           startupProbe:
+diff --git a/tests/test_llm_guard_adapter.py b/tests/test_llm_guard_adapter.py
+index 5c2ed42..ab30b26 100644
+--- a/tests/test_llm_guard_adapter.py
++++ b/tests/test_llm_guard_adapter.py
+@@ -362,3 +362,11 @@ def test_the_scanner_runs_the_vendored_config():
+     # outlast agentgateway's webhook timeout.
+     assert config["app"]["lazy_load"] is False
+     assert "startupProbe" in container
++
++
++def test_the_scanner_has_the_memory_a_first_start_needs():
++    """Loading the model took the process to 2.1 GiB on a first start, and a 2Gi limit killed it."""
++    container = _one(_docs(SCANNER_MANIFEST), "Deployment", "llm-guard")[
++        "spec"]["template"]["spec"]["containers"][0]
++    limit = container["resources"]["limits"]["memory"]
++    assert limit.endswith("Gi") and int(limit.removesuffix("Gi")) >= 3, limit
+-- 
+2.47.3
+

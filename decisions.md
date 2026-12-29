@@ -764,3 +764,15 @@ Answer: through nunjucks' `dump` filter, which is JSON.stringify. A JSON string 
 Decided by: hecaton's run on #153.
 
 What it changes: `catalog-info.yaml`, `manifests/agent.yaml` and `manifests/httproute.yaml` in the skeleton. `tests/test_agent_service_skeleton.py` renders them with such values. The skeleton was also rendered once with the nunjucks file from scaffolder backend 4.0.0, and the catalog entry passed the schema check in `@backstage/catalog-model` 1.9.0. Backstage itself was not run. The publisher's skeleton still pastes the values in.
+
+## The publisher's LLM Guard gets the 3 GiB limit in a patch outside the series (issue #156)
+
+Date: 2026-12-29
+
+Question: the publisher's manifest has the same LLM Guard image, scanner list and 2Gi limit that were killed on a first start here. Where does the fix go?
+
+Answer: in `llm-guard-first-start-memory.patch`, which goes on after the series and stays out of its list, as the two patches for #142 do. Changing `llm-guard-adapter-ships.patch` or adding to the list would change the tree the cluster run tests.
+
+Decided by: hecaton's run on #156.
+
+What it changes: the limit goes from 2Gi to 3Gi once the patch is pushed. The series tree is unchanged, so a cluster run of the series still starts LLM Guard at 2Gi and may see it killed once. Whether the pod recovers on its second start has not been checked.
